@@ -24,3 +24,12 @@ def get_scores(student_code: str | None = None):
     rows = conn.execute(sql, params).fetchall()
     conn.close()
     return [dict(r) for r in rows]
+    
+def get_student_profile(student_code: str):
+    conn = get_connection()
+    row = conn.execute(
+        "SELECT * FROM students WHERE student_code = ?",
+        (student_code,),
+    ).fetchone()
+    conn.close()
+    return dict(row) if row else None
