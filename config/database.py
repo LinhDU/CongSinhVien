@@ -1,147 +1,144 @@
-import sqlite3
-from pathlib import Path
+import certifi
+from pymongo import MongoClient, ASCENDING
 
-DB_PATH = Path(__file__).resolve().parent.parent / "temp_portal.db"
+MONGO_URI = "mongodb+srv://hoangthuong0615_db_user:88888888@cluster0.iztcvwy.mongodb.net/?retryWrites=true&w=majority"
+DB_NAME = "cong_sinh_vien"
+
+_client = None
+
 
 def get_connection():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON;")
-    return conn
-
-STUDENT_EXTRA_COLUMNS = {
-    "citizen_id": "'-'",
-    "cohort": "'Khóa 36'",
-    "position": "'-'",
-    "target_group": "'-'",
-    "youth_union": "'-'",
-    "union_date": "'-'",
-    "party": "'-'",
-    "party_date": "'-'",
-    "training_type": "'Chính quy'",
-    "advisor": "'-'",
-    "advisor_contact": "'-'",
-    "ethnicity": "'-'",
-    "religion": "'-'",
-    "country": "'Việt Nam'",
-    "province": "'-'",
-    "ward": "'-'",
-    "mobile": "'-'",
-    "phone": "'-'",
-    "email": "'-'",
-}
-
-
-def _migrate_students_table(cur):
-    existing = {r[1] for r in cur.execute("PRAGMA table_info(students)").fetchall()}
-    added = False
-    for col, default in STUDENT_EXTRA_COLUMNS.items():
-        if col not in existing:
-            cur.execute(f"ALTER TABLE students ADD COLUMN {col} TEXT DEFAULT {default}")
-            added = True
-    if added:
-        # Bổ sung dữ liệu mẫu cho sinh viên A47183 đã có sẵn trong DB cũ
-        cur.execute(
-            """UPDATE students SET citizen_id = ?, province = ?, ward = ?, mobile = ?
-               WHERE student_code = ?""",
-            ("033305005371", "Hưng Yên", "Đường Hào", "0989162418", "A47183"),
-        )
+    global _client
+    if _client is None:
+        _client = MongoClient(MONGO_URI, tlsCAFile=certifi.where(), tlsAllowInvalidCertificates=True)
+    return _client[DB_NAME]
 
 
 def init_temp_db():
-    conn = get_connection()
-    cur = conn.cursor()
+    db = get_connection()
 
-    cur.executescript("""
-    CREATE TABLE IF NOT EXISTS users (
-        username TEXT PRIMARY KEY,
-        password TEXT NOT NULL,
-        full_name TEXT NOT NULL,
-        role TEXT NOT NULL CHECK(role IN ('student', 'teacher', 'admin'))
-    );
+    # Tạo Unique Index
+    db.users.create_index([("username", ASCENDING)], unique=True)
+    db.students.create_index([("student_code", ASCENDING)], unique=True)
+    db.courses.create_index([("subject_code", ASCENDING)], unique=True)
+    db.scores.create_index(
+        [("student_code", ASCENDING), ("subject_code", ASCENDING), ("semester", ASCENDING)],
+        unique=True
+    )
 
-    CREATE TABLE IF NOT EXISTS students (
-        student_code TEXT PRIMARY KEY,
-        full_name TEXT NOT NULL,
-        citizen_id TEXT DEFAULT '-',
-        class_name TEXT NOT NULL,
-        cohort TEXT DEFAULT 'Khóa 36',
-        position TEXT DEFAULT '-',
-        target_group TEXT DEFAULT '-',
-        youth_union TEXT DEFAULT '-',
-        union_date TEXT DEFAULT '-',
-        party TEXT DEFAULT '-',
-        party_date TEXT DEFAULT '-',
-        training_type TEXT DEFAULT 'Chính quy',
-        advisor TEXT DEFAULT '-',
-        advisor_contact TEXT DEFAULT '-',
-        ethnicity TEXT DEFAULT '-',
-        religion TEXT DEFAULT '-',
-        country TEXT DEFAULT 'Việt Nam',
-        province TEXT DEFAULT '-',
-        ward TEXT DEFAULT '-',
-        mobile TEXT DEFAULT '-',
-        phone TEXT DEFAULT '-',
-        email TEXT DEFAULT '-'
-    );
+    # 1. Khởi tạo tài khoản đăng nhập nếu chưa có
+    if db.users.count_documents({}) == 0:
+        db.users.insert_many([
+            {"username": "A47183", "password": "123456", "full_name": "Dư Khánh Linh", "role": "student"},
+            {"username": "A48701", "password": "123456", "full_name": "Hoàng Thị Thương", "role": "student"},
+            {"username": "GV001", "password": "123456", "full_name": "ThS. Nguyễn Văn Minh", "role": "teacher"},
+            {"username": "ADMIN", "password": "123456", "full_name": "Quản trị viên Đào tạo", "role": "admin"},
+        ])
 
-    CREATE TABLE IF NOT EXISTS courses (
-        subject_code TEXT PRIMARY KEY,
-        subject_name TEXT NOT NULL,
-        total_periods INTEGER NOT NULL DEFAULT 45,
-        credits INTEGER NOT NULL DEFAULT 3,
-        knowledge_block TEXT NOT NULL
-    );
+    # 2. Khởi tạo hoặc cập nhật đầy đủ trường hồ sơ sinh viên cho giao diện mới
+    students_data = [
+        {
+            "student_code": "A47183",
+            "full_name": "Dư Khánh Linh",
+            "citizen_id": "033305005371",
+            "class_name": "TT3601",
+            "cohort": "Khóa 36",
+            "position": "-",
+            "target_group": "-",
+            "youth_union": "-",
+            "union_date": "-",
+            "party": "-",
+            "party_date": "-",
+            "training_type": "Chính quy",
+            "advisor": "-",
+            "advisor_contact": "-",
+            "ethnicity": "-",
+            "religion": "-",
+            "country": "Việt Nam",
+            "province": "Hưng Yên",
+            "ward": "Đường Hào",
+            "mobile": "0989162418",
+            "phone": "0989162418",
+            "email": "dulinh205@gmail.com",
+        },
+        {
+            "student_code": "A48701",
+            "full_name": "Hoàng Thị Thương",
+            "citizen_id": "-",
+            "class_name": "TT3601",
+            "cohort": "Khóa 36",
+            "position": "-",
+            "target_group": "-",
+            "youth_union": "-",
+            "union_date": "-",
+            "party": "-",
+            "party_date": "-",
+            "training_type": "Chính quy",
+            "advisor": "-",
+            "advisor_contact": "-",
+            "ethnicity": "-",
+            "religion": "-",
+            "country": "Việt Nam",
+            "province": "Thanh Hóa",
+            "ward": "Hoằng Thanh",
+            "mobile": "0912345678",
+            "phone": "0912345678",
+            "email": "thuonght.sv@thanglong.edu.vn",
+        },
+    ]
 
-    CREATE TABLE IF NOT EXISTS scores (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        student_code TEXT NOT NULL,
-        subject_code TEXT NOT NULL,
-        semester TEXT NOT NULL,
-        midterm_score REAL DEFAULT 0.0,
-        final_score REAL DEFAULT 0.0,
-        total_score REAL DEFAULT 0.0,
-        UNIQUE(student_code, subject_code, semester),
-        FOREIGN KEY (student_code) REFERENCES students(student_code) ON DELETE CASCADE,
-        FOREIGN KEY (subject_code) REFERENCES courses(subject_code) ON DELETE CASCADE
-    );
-    """)
-
-    # Migration: DB cũ được tạo với schema students ít cột hơn -> bổ sung cột còn thiếu
-    _migrate_students_table(cur)
-
-    if cur.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
-        cur.executemany(
-            "INSERT INTO users (username, password, full_name, role) VALUES (?, ?, ?, ?)",
-            [
-                ("A47183", "123456", "Dư Khánh Linh", "student"),
-                ("GV001", "123456", "ThS. Nguyễn Văn Minh", "teacher"),
-                ("ADMIN", "123456", "Quản trị viên Đào tạo", "admin"),
-            ],
-        )
-        cur.execute(
-            """INSERT INTO students (
-                student_code, full_name, citizen_id, class_name, cohort,
-                training_type, country, province, ward, mobile, phone, email
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (
-                "A47183", "Dư Khánh Linh", "033305005371", "TT3601", "Khóa 36",
-                "Chính quy", "Việt Nam", "Hưng Yên", "Đường Hào",
-                "0989162418", "0989162418", "dulinh205@gmail.com",
-            ),
+    for sv in students_data:
+        db.students.update_one(
+            {"student_code": sv["student_code"]},
+            {"$set": sv},
+            upsert=True
         )
 
-        cur.executemany(
-            "INSERT INTO courses VALUES (?, ?, ?, ?, ?)",
-            [
-                ("CS301", "Lập trình Python ứng dụng", 60, 3, "Kiến thức chuyên ngành"),
-                ("DB204", "Hệ quản trị CSDL MySQL", 45, 3, "Kiến thức cơ sở ngành"),
-            ],
-        )
-        cur.execute(
-            "INSERT INTO scores (student_code, subject_code, semester, midterm_score, final_score, total_score) VALUES (?, ?, ?, ?, ?, ?)",
-            ("A47183", "CS301", "HK1 2026-2027", 8.5, 9.0, 8.8),
-        )
+    # 3. Khởi tạo danh mục môn học nếu chưa có
+    if db.courses.count_documents({}) == 0:
+        db.courses.insert_many([
+            {
+                "subject_code": "CS301",
+                "subject_name": "Lập trình Python ứng dụng",
+                "total_periods": 60,
+                "credits": 3,
+                "knowledge_block": "Kiến thức chuyên ngành",
+            },
+            {
+                "subject_code": "DB204",
+                "subject_name": "Hệ quản trị CSDL NoSQL",
+                "total_periods": 45,
+                "credits": 3,
+                "knowledge_block": "Kiến thức cơ sở ngành",
+            },
+            {
+                "subject_code": "SE302",
+                "subject_name": "Kiểm thử và Đảm bảo chất lượng phần mềm",
+                "total_periods": 45,
+                "credits": 3,
+                "knowledge_block": "Kiến thức chuyên ngành",
+            },
+        ])
 
-    conn.commit()
-    conn.close()
+    # 4. Khởi tạo bảng điểm mẫu nếu chưa có
+    if db.scores.count_documents({}) == 0:
+        db.scores.insert_many([
+            {
+                "student_code": "A47183",
+                "subject_code": "CS301",
+                "semester": "HK1 2026-2027",
+                "midterm_score": 8.5,
+                "final_score": 9.0,
+                "total_score": 8.8,
+            },
+            {
+                "student_code": "A47183",
+                "subject_code": "DB204",
+                "semester": "HK1 2026-2027",
+                "midterm_score": 8.0,
+                "final_score": 8.5,
+                "total_score": 8.3,
+            },
+        ])
+
+    print("✅ Đã đồng bộ dữ liệu MongoDB Atlas thành công!")
