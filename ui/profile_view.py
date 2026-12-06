@@ -58,45 +58,44 @@ class ProfileView(ctk.CTkScrollableFrame):
         avatar_circle.pack()
         avatar_circle.pack_propagate(False)
 
-        intials = self._get_initials(self.profile["full_name"])
+        intials = self._get_initials(self.profile.get("full_name", ""))
         ctk.CTkLabel(
             avatar_circle,
-            text = intials,
-            text_color= COLORS["primary"],
-            font = ("Segoe UI", 24, "bold"),
-        ).place(relx = 0.5, rely = 0.5, anchor = "center")
+            text=intials,
+            text_color=COLORS["primary"],
+            font=("Segoe UI", 24, "bold"),
+        ).place(relx=0.5, rely=0.5, anchor="center")
 
+        meta_grid = ctk.CTkFrame(summary_inner, fg_color="transparent")
+        meta_grid.pack(side="left", fill="both", expand=True)
+        meta_grid.columnconfigure((0, 1), weight=1, uniform="meta")
 
-        meta_grid = ctk.CTkFrame(summary_inner, fg_color = "transparent")
-        meta_grid.pack(side = "left", fill = "both", expand = True)
-        meta_grid.columnconfigure((0,1), weight = 1, uniform = "meta")
+        self._render_meta_item(meta_grid, 0, 0, "HỌ VÀ TÊN", (self.profile.get("full_name") or "-").upper())
+        self._render_meta_item(meta_grid, 0, 1, "MÃ SINH VIÊN", (self.profile.get("student_code") or "-").upper())
+        self._render_meta_item(meta_grid, 1, 0, "CĂN CƯỚC CÔNG DÂN", (self.profile.get("citizen_id") or "-").upper())
+        self._render_meta_item(meta_grid, 1, 1, "LỚP", (self.profile.get("class_name") or "-").upper())
 
-        self._render_meta_item(meta_grid, 0, 0, "HỌ VÀ TÊN", self.profile["full_name"].upper())
-        self._render_meta_item(meta_grid, 0, 1, "MÃ SINH VIÊN", self.profile["student_code"].upper())
-        self._render_meta_item(meta_grid, 1, 0, "CĂN CƯỚC CÔNG DÂN", self.profile["citizen_id"].upper())
-        self._render_meta_item(meta_grid, 1, 1,"LỚP", self.profile["class_name"].upper())
-
-        detail_grid= ctk.CTkFrame(container, fg_color = "transparent")
+        detail_grid = ctk.CTkFrame(container, fg_color="transparent")
         detail_grid.pack(fill="both", expand=True)
-        detail_grid.columnconfigure(0, weight = 1, uniform = "detail")
-        detail_grid.columnconfigure(1, weight = 1, uniform = "detail")
+        detail_grid.columnconfigure(0, weight=1, uniform="detail")
+        detail_grid.columnconfigure(1, weight=1, uniform="detail")
 
-        academic_card= self._create_card(detail_grid)
-        academic_card.grid(row=0, column = 0, sticky = "nsew", padx=(0,9))
+        academic_card = self._create_card(detail_grid)
+        academic_card.grid(row=0, column=0, sticky="nsew", padx=(0, 9))
         self._render_section_rows(
             academic_card,
             "THÔNG TIN HỌC TẬP",
             [
-                ("Khóa học", self.profile["cohort"]),
-                ("Chức vụ", self.profile["position"]),
-                ("Đối tượng", self.profile["target_group"]),
-                ("Đoàn", self.profile["youth_union"]),
-                ("Ngày vào Đoàn", self.profile["union_date"]),
-                ("Đảng", self.profile["party"]),
-                ("Ngày vào Đảng", self.profile["party_date"]),
-                ("Hình thức đào tạo", self.profile["training_type"]),
-                ("Cố vấn học tập", self.profile["advisor"]),
-                ("Liên hệ cố vấn học tập", self.profile["advisor_contact"]),
+                ("Khóa học", self.profile.get("cohort", "-")),
+                ("Chức vụ", self.profile.get("position", "-")),
+                ("Đối tượng", self.profile.get("target_group", "-")),
+                ("Đoàn", self.profile.get("youth_union", "-")),
+                ("Ngày vào Đoàn", self.profile.get("union_date", "-")),
+                ("Đảng", self.profile.get("party", "-")),
+                ("Ngày vào Đảng", self.profile.get("party_date", "-")),
+                ("Hình thức đào tạo", self.profile.get("training_type", "-")),
+                ("Cố vấn học tập", self.profile.get("advisor", "-")),
+                ("Liên hệ cố vấn học tập", self.profile.get("advisor_contact", "-")),
             ]
         )
         personal_card = self._create_card(detail_grid)
@@ -105,15 +104,15 @@ class ProfileView(ctk.CTkScrollableFrame):
             personal_card,
             "THÔNG TIN CÁ NHÂN",
             [
-                ("Dân tộc", self.profile["ethnicity"]),
-                ("Tôn giáo", self.profile["religion"]),
-                ("Quốc gia", self.profile["country"]),
-                ("Tỉnh thành", self.profile["province"]),
-                ("Xã/Phường", self.profile["ward"]),
-                ("Di động", self.profile["mobile"]),
-                ("Điện thoại", self.profile["phone"]),
-                ("Email cá nhân", self.profile["email"]),
-                ("CMND/CCCD", self.profile["citizen_id"]),
+                ("Dân tộc", self.profile.get("ethnicity", "-")),
+                ("Tôn giáo", self.profile.get("religion", "-")),
+                ("Quốc gia", self.profile.get("country", "-")),
+                ("Tỉnh thành", self.profile.get("province", "-")),
+                ("Xã/Phường", self.profile.get("ward", "-")),
+                ("Di động", self.profile.get("mobile", "-")),
+                ("Điện thoại", self.profile.get("phone", "-")),
+                ("Email cá nhân", self.profile.get("email", "-")),
+                ("CMND/CCCD", self.profile.get("citizen_id", "-")),
             ],
         )
 
@@ -125,11 +124,11 @@ class ProfileView(ctk.CTkScrollableFrame):
                      border_width=1,
                      corner_radius = 12
                 )
-    def _get_initials(self, full_name:str) ->str:
-          parts = full_name.strip().split()
-          if len(parts)>=2:
+    def _get_initials(self, full_name: str | None) -> str:
+          parts = (full_name or "").strip().split()
+          if len(parts) >= 2:
                return (parts[0][0] + parts[-1][0]).upper()
-          return full_name[:2].upper()
+          return ((full_name or "")[:2] or "SV").upper()
 
     def _render_meta_item(self, parent, row: int, col: int, label: str, value: str):
           box = ctk.CTkFrame(parent, fg_color = "transparent")
