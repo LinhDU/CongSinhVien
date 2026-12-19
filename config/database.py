@@ -35,7 +35,7 @@ def init_temp_db():
             {"username": "ADMIN", "password": "123456", "full_name": "Quản trị viên Đào tạo", "role": "admin"},
         ])
 
-    # 2. Khởi tạo hoặc cập nhật đầy đủ trường hồ sơ sinh viên cho giao diện mới
+    # 2. Khởi tạo hồ sơ sinh viên mẫu nếu chưa có (không ghi đè hồ sơ đã sửa)
     students_data = [
         {
             "student_code": "A47183",
@@ -90,7 +90,7 @@ def init_temp_db():
     for sv in students_data:
         db.students.update_one(
             {"student_code": sv["student_code"]},
-            {"$set": sv},
+            {"$setOnInsert": sv},
             upsert=True
         )
 
