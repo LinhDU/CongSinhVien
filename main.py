@@ -4,6 +4,7 @@ from config.theme import COLORS
 from ui.login_view import LoginView
 from ui.profile_view import ProfileView
 from ui.transcript_view import TranscriptView
+from ui.teacher_entry_view import TeacherEntryView
 
 
 class App(ctk.CTk):
@@ -24,6 +25,8 @@ class App(ctk.CTk):
     def show_dashboard(self, user: dict):
         if self.current_view:
             self.current_view.destroy()
+
+        role = user.get("role", "student")
 
         wrapper = ctk.CTkFrame(self, fg_color=COLORS["background"])
         wrapper.pack(fill="both", expand=True)
@@ -48,43 +51,66 @@ class App(ctk.CTk):
             font=("Segoe UI", 19, "bold"),
         ).pack(anchor="w", padx=20, pady=(20, 2))
 
+        portal_subtitle = {
+            "student": "CỔNG DỊCH VỤ SINH VIÊN",
+            "teacher": "CỔNG GIẢNG VIÊN",
+            "admin": "HỆ THỐNG QUẢN TRỊ",
+        }.get(role, "CỔNG DỊCH VỤ SINH VIÊN")
+
         ctk.CTkLabel(
             sidebar,
-            text="CỔNG DỊCH VỤ SINH VIÊN",
+            text=portal_subtitle,
             text_color=COLORS["text_secondary"],
             font=("Segoe UI", 10, "bold"),
         ).pack(anchor="w", padx=20, pady=(0, 20))
 
         self.nav_buttons = {}
 
-        # Nút menu Hồ sơ sinh viên (đang active)
-        profile_btn = ctk.CTkButton(
-            sidebar,
-            text="Hồ sơ sinh viên",
-            anchor="w",
-            height=38,
-            fg_color=COLORS["primary_light"],
-            hover_color=COLORS["primary_light"],
-            text_color=COLORS["primary"],
-            font=("Segoe UI", 13, "bold"),
-            command=lambda: self.switch_page("profile", user),
-        )
-        profile_btn.pack(fill="x", padx=12, pady=4)
-        self.nav_buttons["profile"] = profile_btn
+        # Chỉ Sinh viên thấy Hồ sơ sinh viên & Bảng điểm
+        if role == "student":
+            profile_btn = ctk.CTkButton(
+                sidebar,
+                text="Hồ sơ sinh viên",
+                anchor="w",
+                height=38,
+                fg_color=COLORS["primary_light"],
+                hover_color=COLORS["primary_light"],
+                text_color=COLORS["primary"],
+                font=("Segoe UI", 13, "bold"),
+                command=lambda: self.switch_page("profile", user),
+            )
+            profile_btn.pack(fill="x", padx=12, pady=4)
+            self.nav_buttons["profile"] = profile_btn
 
-        transcript_btn = ctk.CTkButton(
-            sidebar,
-            text="Bảng điểm",
-            anchor="w",
-            height=38,
-            fg_color="transparent",
-            hover_color="#F2F2F4",
-            text_color=COLORS["text_primary"],
-            font=("Segoe UI", 13, "bold"),
-            command=lambda: self.switch_page("transcript", user),
-        )
-        transcript_btn.pack(fill="x", padx=12, pady=4)
-        self.nav_buttons["transcript"] = transcript_btn
+            transcript_btn = ctk.CTkButton(
+                sidebar,
+                text="Bảng điểm",
+                anchor="w",
+                height=38,
+                fg_color="transparent",
+                hover_color="#F2F2F4",
+                text_color=COLORS["text_primary"],
+                font=("Segoe UI", 13, "bold"),
+                command=lambda: self.switch_page("transcript", user),
+            )
+            transcript_btn.pack(fill="x", padx=12, pady=4)
+            self.nav_buttons["transcript"] = transcript_btn
+
+        # Chỉ Giảng viên thấy Lớp học & Nhập điểm
+        elif role == "teacher":
+            teacher_entry_btn = ctk.CTkButton(
+                sidebar,
+                text="Lớp học & Nhập điểm",
+                anchor="w",
+                height=38,
+                fg_color=COLORS["primary_light"],
+                hover_color=COLORS["primary_light"],
+                text_color=COLORS["primary"],
+                font=("Segoe UI", 13, "bold"),
+                command=lambda: self.switch_page("teacher_entry", user),
+            )
+            teacher_entry_btn.pack(fill="x", padx=12, pady=4)
+            self.nav_buttons["teacher_entry"] = teacher_entry_btn
 
         ctk.CTkButton(
             sidebar,
@@ -120,32 +146,44 @@ class App(ctk.CTk):
         self.content_area = ctk.CTkFrame(right_col, fg_color=COLORS["background"], corner_radius=0)
         self.content_area.pack(fill="both", expand=True)
 
-        self.switch_page("profile", user)
+        default_page = "teacher_entry" if role == "teacher" else "profile"
+        self.switch_page(default_page, user)
 
-    def load_profile(self, user: dict):
-        for w in self.content_area.winfo_children():
-            w.destroy()
-        # Nếu đăng nhập vai trò Giảng viên/Admin, hiển thị thử hồ sơ mẫu A47183 hoặc theo mã user
-        target_code = user["username"] if user["role"] == "student" else "A47183"
-        ProfileView(self.content_area, student_code=target_code).pack(fill="both", expand=True)
-
-    def switch_page(self, tab_id:str, user: dict):
+    def switch_page(self, tab_id: str, user: dict):
+        role = user.get("role", "student")
         for tid, btn in self.nav_buttons.items():
             if tid == tab_id:
-                btn.configure(fg_color=COLORS["primary_light"], hover_color=COLORS["primary_light"], text_color=COLORS["primary"])
+                btn.configure(
+                    fg_color=COLORS["primary_light"],
+                    hover_color=COLORS["primary_light"],
+                    text_color=COLORS["primary"],
+                )
             else:
-                btn.configure(fg_color="transparent", hover_color="#F2F2F4", text_color=COLORS["text_primary"])
+                btn.configure(
+                    fg_color="transparent",
+                    hover_color="#F2F2F4",
+                    text_color=COLORS["text_primary"],
+                )
+
         for w in self.content_area.winfo_children():
             w.destroy()
-        target_code = user["username"] if user["role"] == "student" else "A47183"
-        if tab_id == "profile":
-            ProfileView(self.content_area, student_code=target_code).pack(fill="both", expand=True)
-        elif tab_id == "transcript":
+
+        if tab_id == "profile" and role == "student":
+            ProfileView(self.content_area, student_code=user["username"]).pack(fill="both", expand=True)
+        elif tab_id == "transcript" and role == "student":
             TranscriptView(
                 self.content_area,
-                student_code=target_code,
-                role=user["role"],
+                student_code=user["username"],
+                role=role,
             ).pack(fill="both", expand=True)
+        elif tab_id == "teacher_entry" and role == "teacher":
+            TeacherEntryView(
+                self.content_area,
+                role=role,
+                teacher_code=user["username"],
+            ).pack(fill="both", expand=True)
+
+
 if __name__ == "__main__":
     init_temp_db()
     ctk.set_appearance_mode("Light")
