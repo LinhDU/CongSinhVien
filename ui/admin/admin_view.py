@@ -76,22 +76,19 @@ class AdminView(ctk.CTkFrame):
             btn.pack(fill="x", pady=2)
             self.menu_buttons[key] = btn
 
-        # Footer Đăng xuất có đường kẻ trên giống Remix
         footer = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         footer.pack(side="bottom", fill="x")
         ctk.CTkFrame(footer, height=1, fg_color=THEME["border"]).pack(fill="x")
         ctk.CTkButton(
-            footer,
+            self.sidebar,
             text="Đăng xuất",
-            anchor="w",
-            height=38,
-            corner_radius=6,
             fg_color="transparent",
+            border_width=1,
+            border_color=THEME["primary"],
+            text_color=THEME["primary"],
             hover_color=THEME["primary_light"],
-            text_color=THEME["text_secondary"],
-            font=("Segoe UI", 13),
             command=self.on_logout,
-        ).pack(fill="x", padx=12, pady=12)
+        ).pack(side="bottom", fill="x", padx=16, pady=16)
 
         # Cột phải: Header đỏ #8B0000 + Content
         right_col = ctk.CTkFrame(self, fg_color=THEME["background"], corner_radius=0)
@@ -111,16 +108,16 @@ class AdminView(ctk.CTkFrame):
         ).pack(side="left", padx=24)
 
         user_box = ctk.CTkFrame(header, fg_color="transparent")
-        user_box.pack(side="right", padx=24)
+        user_box.pack(side="right", padx=14)
         ctk.CTkLabel(
-            user_box,
-            text=self.user.get("full_name", "Quản trị viên"),
+            header,
+            text=f"{self.user.get('full_name', 'Quản trị viên')}",
             text_color="#FFFFFF",
-            font=("Segoe UI", 12, "bold"),
-        ).pack(anchor="e")
+            font=("Segoe UI", 12),
+        ).pack(side="right")
         ctk.CTkLabel(
             user_box,
-            text="Quản trị viên",
+            text="(Quản trị viên)",
             text_color="#F5D5D5",
             font=("Segoe UI", 10),
         ).pack(anchor="e")
