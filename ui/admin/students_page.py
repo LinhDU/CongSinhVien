@@ -6,13 +6,17 @@ from pymongo.errors import PyMongoError
 from repositories import admin_repo as repo
 from .components import PaginationBar, THEME, calc_pages, make_badge, make_button
 
+import re
+
+def _cohort_from_class(class_name: str) -> str:
+    m = re.match(r"^[A-Za-z]+(\d{2})", class_name.strip())
+    return f"Khóa {m.group(1)}" if m else "Khác"
 
 class StudentsPage(ctk.CTkFrame):
 
     class_page_size = 10
     student_page_size = 15
 
-    # (nhãn, weight, căn lề)
     TABLE_COLS = [
         ("STT", 1, "center"),
         ("MÃ SINH VIÊN", 2, "w"),
@@ -40,6 +44,7 @@ class StudentsPage(ctk.CTkFrame):
         self.students = []
         self.selected_class = None
         self.class_keyword = ""
+        self.selected_cohort = "Tất cả khóa"
         self.student_keyword = ""
         self.show_classes(reload_data=True)
 
@@ -62,6 +67,8 @@ class StudentsPage(ctk.CTkFrame):
                 counts[name] = counts.get(name, 0) + 1
         items = sorted(counts.items())
         kw = self.class_keyword.strip().lower()
+        if self.selected_cohort != "Tất cả khóa":
+            items = [(n, c) for n, c in items if _cohort_from_class(n) == self.selected_cohort]
         if kw:
             items = [(n, c) for n, c in items if kw in n.lower()]
         return items
@@ -95,7 +102,44 @@ class StudentsPage(ctk.CTkFrame):
         make_button(bar, "Tìm lớp", _search, width=90, height=34, outline=True, side="left")
 
         classes = self._class_counts()
-        make_badge(bar, f"{len(classes)} lớp").pack(side="right", padx=14, pady=12)
+        cohorts = sorted({
+            _cohort_from_class(str(s.get("class_name", "")))
+            for s in self.students
+            if str(s.get("class_name", "")).strip()
+        })
+        cohort_options = ["Tất cả khóa", *cohorts]
+        if self.selected_cohort not in cohort_options:
+            self.selected_cohort = "Tất cả khóa"
+
+        def _on_cohort_change(val):
+            self.selected_cohort = val
+            self.show_classes(page=1)
+
+        cohort_menu = ctk.CTkOptionMenu(
+            bar,
+            values=cohort_options,
+            width=150,
+            height=34,
+            corner_radius=6,
+            fg_color=THEME["primary"],
+            button_color=THEME["primary"],
+            button_hover_color=THEME["primary_hover"],
+            text_color="#FFFFFF",
+            dropdown_fg_color=THEME["surface"],
+            dropdown_text_color=THEME["text_primary"],
+            command=_on_cohort_change,
+        )
+        cohort_menu.set(self.selected_cohort)
+        cohort_menu.pack(side="right", padx=14, pady=12)
+
+        ctk.CTkLabel(
+            bar,
+            text="Khóa học:",
+            font=("Segoe UI", 12, "bold"),
+            text_color=THEME["text_secondary"],
+        ).pack(side="right", pady=12)
+
+        classes = self._class_counts()
 
         if not classes:
             empty = ctk.CTkFrame(
@@ -134,7 +178,7 @@ class StudentsPage(ctk.CTkFrame):
 
             ctk.CTkLabel(
                 card, text=class_name,
-                font=("Consolas", 16, "bold"), text_color=THEME["primary"],
+                font=("Consolas", 16, "bold"), text_color=THEME["text_primary"],
             ).pack(side="left", padx=(20, 12), pady=15)
 
             make_badge(card, f"{count} sinh viên").pack(side="left")
