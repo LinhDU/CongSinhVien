@@ -211,6 +211,103 @@ class TeacherEntryView(ctk.CTkFrame):
         ctk.CTkFrame(
             self.container, width=44, height=3, fg_color=COLORS["primary"], corner_radius=0
         ).pack(anchor="w", pady=(4, 6))
+        ctk.CTkLabel(
+            self.container,
+            text="Chọn một lớp học phần để xem danh sách sinh viên và nhập điểm. Việc mở lớp mới do Quản trị viên thực hiện.",
+            font=("Segoe UI", 12),
+            text_color=COLORS["text_secondary"],
+        ).pack(anchor="w", pady=(0, 14))
+
+        # Thanh tìm kiếm & bộ lọc
+        toolbar = ctk.CTkFrame(
+            self.container,
+            fg_color=COLORS["surface"],
+            border_width=1,
+            border_color=COLORS["border"],
+            corner_radius=10,
+        )
+        toolbar.pack(fill="x", pady=(0, 14))
+
+        # KHÔNG dùng textvariable để placeholder_text hiển thị bình thường
+        self.class_search_entry = ctk.CTkEntry(
+            toolbar,
+            placeholder_text="Tìm mã lớp, tên môn học, phòng học...",
+            width=300,
+            height=34,
+            fg_color=COLORS["background"],
+            border_color=COLORS["border"],
+        )
+        self.class_search_entry.pack(side="left", padx=(14, 8), pady=12)
+        self.class_search_entry.bind("<Return>", lambda _e: self._populate_class_table(table_scroll))
+
+        ctk.CTkButton(
+            toolbar,
+            text="Tìm",
+            width=68,
+            height=34,
+            fg_color=COLORS["primary"],
+            hover_color=COLORS["primary_hover"],
+            command=lambda: self._populate_class_table(table_scroll),
+        ).pack(side="left", pady=12)
+
+        subject_opts = ["Tất cả môn học"] + sorted(self.course_map.keys())
+        ctk.CTkComboBox(
+            toolbar,
+            variable=self.subject_filter_var,
+            values=subject_opts,
+            width=165,
+            height=34,
+            state="readonly",
+            fg_color=COLORS["background"],
+            border_color=COLORS["border"],
+            button_color=COLORS["primary"],
+            button_hover_color=COLORS["primary_hover"],
+            command=lambda _v: self._populate_class_table(table_scroll),
+        ).pack(side="right", padx=(6, 14), pady=12)
+        ctk.CTkLabel(
+            toolbar, text="Môn học:", text_color=COLORS["text_secondary"], font=("Segoe UI", 12, "bold")
+        ).pack(side="right")
+
+        semesters = sorted({c["semester"] for c in self.all_classes if c["semester"]}, reverse=True)
+        ctk.CTkComboBox(
+            toolbar,
+            variable=self.semester_filter_var,
+            values=["Tất cả học kỳ"] + semesters,
+            width=160,
+            height=34,
+            state="readonly",
+            fg_color=COLORS["background"],
+            border_color=COLORS["border"],
+            button_color=COLORS["primary"],
+            button_hover_color=COLORS["primary_hover"],
+            command=lambda _v: self._populate_class_table(table_scroll),
+        ).pack(side="right", padx=(6, 14), pady=12)
+        ctk.CTkLabel(
+            toolbar, text="Học kỳ:", text_color=COLORS["text_secondary"], font=("Segoe UI", 12, "bold")
+        ).pack(side="right")
+
+        table_scroll = ctk.CTkScrollableFrame(
+            self.container,
+            fg_color=COLORS["surface"],
+            border_width=1,
+            border_color=COLORS["border"],
+            corner_radius=0,
+        )
+        table_scroll.pack(fill="both", expand=True)
+        self._populate_class_table(table_scroll)
+        self._clear_container()
+        self.selected_class = None
+        self._load_base_data()
+
+        ctk.CTkLabel(
+            self.container,
+            text="DANH SÁCH LỚP HỌC GIẢNG DẠY",
+            font=("Segoe UI", 18, "bold"),
+            text_color=COLORS["text_primary"],
+        ).pack(anchor="w")
+        ctk.CTkFrame(
+            self.container, width=44, height=3, fg_color=COLORS["primary"], corner_radius=0
+        ).pack(anchor="w", pady=(4, 6))
         
         # Thanh tìm kiếm & bộ lọc
         toolbar = ctk.CTkFrame(
@@ -291,6 +388,119 @@ class TeacherEntryView(ctk.CTkFrame):
         self._populate_class_table(table_scroll)
 
     def _populate_class_table(self, table_frame):
+        for w in table_frame.winfo_children():
+            w.destroy()
+
+        headers = [
+            ("STT", 1, "center"),
+            ("Mã lớp HP", 2, "w"),
+            ("Môn học", 4, "w"),
+            ("Lớp HC", 2, "center"),
+            ("Học kỳ", 2, "center"),
+            ("Lịch học · Phòng", 3, "w"),
+            ("Sĩ số", 1, "center"),
+            ("Đã chấm", 1, "center"),
+            ("ĐTB lớp", 1, "center"),
+            ("Xem lớp", 2, "center"),
+        ]
+
+        
+        hdr_row = ctk.CTkFrame(table_frame, fg_color=COLORS["primary"], corner_radius=0)
+        hdr_row.pack(fill="x")
+        for col, (title, weight, anchor) in enumerate(headers):
+            hdr_row.columnconfigure(col, weight=weight, uniform="cls_tbl")
+            ctk.CTkLabel(
+                hdr_row,
+                text=title,
+                fg_color="transparent",
+                text_color="#FFFFFF",
+                font=("Segoe UI", 12, "bold"),
+                anchor=anchor,
+            ).grid(row=0, column=col, sticky="ew", padx=8, pady=10)
+
+        kw = self.class_search_entry.get().strip().lower()
+        sub_f = self.subject_filter_var.get()
+        sem_f = self.semester_filter_var.get()
+
+        filtered = []
+        for cls in self.all_classes:
+            if sub_f != "Tất cả môn học" and cls["subject_code"] != sub_f:
+                continue
+            if sem_f != "Tất cả học kỳ" and cls["semester"] != sem_f:
+                continue
+            if kw:
+                cname = self.course_map.get(cls["subject_code"], {}).get("subject_name", "")
+                blob = f"{cls['class_code']} {cls['subject_code']} {cname} {cls['class_name']} {cls['room']}".lower()
+                if kw not in blob:
+                    continue
+            filtered.append(cls)
+
+        if not filtered:
+            ctk.CTkLabel(
+                table_frame,
+                text="Không tìm thấy lớp học phần nào phù hợp.",
+                fg_color="transparent",
+                text_color=COLORS["text_secondary"],
+                font=("Segoe UI", 13),
+            ).pack(fill="x", pady=36)
+            return
+
+        for idx, cls in enumerate(filtered, start=1):
+            course = self.course_map.get(cls["subject_code"], {})
+            grade_map = self._get_class_grades_map(cls)
+            codes = cls["student_codes"]
+            scored = [
+                calc_total(float(grade_map[c]["midterm_score"]), float(grade_map[c]["final_score"]))
+                for c in codes
+                if c in grade_map
+                and grade_map[c]["midterm_score"] != ""
+                and grade_map[c]["final_score"] != ""
+            ]
+            avg_txt = f"{(sum(scored) / len(scored)):.2f}" if scored else "—"
+            row_bg = COLORS["surface"] if idx % 2 == 1 else COLORS["background"]
+
+            row_f = ctk.CTkFrame(table_frame, fg_color=row_bg, corner_radius=0)
+            row_f.pack(fill="x")
+
+            vals = [
+                (str(idx), COLORS["text_primary"], "normal", "center"),
+                (cls["class_code"], COLORS["primary"], "bold", "w"),
+                (f"{course.get('subject_name', cls['subject_code'])}\n{cls['subject_code']} · {course.get('credits', 3)} TC", COLORS["text_primary"], "normal", "w"),
+                (cls["class_name"], COLORS["text_primary"], "normal", "center"),
+                (cls["semester"], COLORS["text_primary"], "normal", "center"),
+                (f"{cls['schedule']} · {cls['room']}", COLORS["text_secondary"], "normal", "w"),
+                (str(len(codes)), COLORS["text_primary"], "normal", "center"),
+                (f"{len(scored)}/{len(codes)}", COLORS["success"], "bold", "center"),
+                (avg_txt, COLORS["primary"], "bold", "center"),
+            ]
+            for col, (val, color, weight, anchor) in enumerate(vals):
+                row_f.columnconfigure(col, weight=headers[col][1], uniform="cls_tbl")
+                lbl = ctk.CTkLabel(
+                    row_f,
+                    text=val,
+                    text_color=color,
+                    fg_color="transparent",
+                    font=("Segoe UI", 12, weight),
+                    anchor=anchor,
+                    justify="left",
+                )
+                lbl.grid(row=0, column=col, sticky="ew", padx=8, pady=8)
+                lbl.bind("<Button-1>", lambda _e, c=cls: self.open_class_detail(c))
+
+            row_f.columnconfigure(9, weight=headers[9][1], uniform="cls_tbl")
+            ctk.CTkButton(
+                row_f,
+                text="Danh sách SV →",
+                width=112,
+                height=28,
+                fg_color=COLORS["primary_light"],
+                hover_color=COLORS["border"],
+                text_color=COLORS["primary"],
+                font=("Segoe UI", 12, "bold"),
+                command=lambda c=cls: self.open_class_detail(c),
+            ).grid(row=0, column=9, padx=6, pady=8)
+
+            ctk.CTkFrame(table_frame, height=1, fg_color=COLORS["border"], corner_radius=0).pack(fill="x")
         for w in table_frame.winfo_children():
             w.destroy()
 
