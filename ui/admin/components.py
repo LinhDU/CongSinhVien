@@ -310,11 +310,39 @@ class FormDialog(ctk.CTkToplevel):
                         dropdown_fg_color=THEME["surface"],
                         dropdown_text_color=THEME["text_primary"],
                     )
+
                     selected = value if value in options else field.get("default", options[0])
                     widget.set(selected)
                     if field.get("locked"):
                         widget.configure(state="disabled")
-                    widget.pack(fill="x", padx=10, pady=(4, 10))
+                        widget.pack(fill="x", padx=10, pady=(4, 10))
+
+                elif "multi_check" in field:
+                    raw_list = raw if isinstance(raw, list) else ([str(raw).strip()] if raw else [])
+                    if not raw_list and field.get("default"):
+                        raw_list = list(field["default"])
+                    box = ctk.CTkFrame(
+                        body,
+                        fg_color=THEME["background"],
+                        border_width=1,
+                        border_color=THEME["border"],
+                        corner_radius=6,
+                    )
+                    box.pack(fill="x", padx=10, pady=(4, 10))
+                    widget = {}
+                    for opt in field["multi_check"]:
+                        cb = ctk.CTkCheckBox(
+                            box,
+                            text=opt,
+                            font=("Segoe UI", 12),
+                            text_color=THEME["text_primary"],
+                            fg_color=THEME["primary"],
+                            hover_color=THEME["primary_hover"],
+                        )
+                        if opt in raw_list:
+                            cb.select()
+                        cb.pack(anchor="w", padx=12, pady=4)
+                        widget[opt] = cb
 
                 else:
                     widget = ctk.CTkEntry(
@@ -350,6 +378,10 @@ class FormDialog(ctk.CTkToplevel):
             widget = self.widgets[field["key"]]
             if field.get("check"):
                 data[field["key"]] = bool(widget.get())
+
+            elif "multi_check" in field:
+                data[field["key"]] = [opt for opt, cb in widget.items() if cb.get()]
+
             else:
                 value = widget.get().strip()
                 data[field["key"]] = value.split(" - ")[0] if "options" in field else value
