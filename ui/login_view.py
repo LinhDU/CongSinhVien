@@ -42,10 +42,25 @@ class LoginView(ctk.CTkFrame):
         ).pack(padx=32, pady=(0, 28))
 
     def submit(self):
-        user=login_user(self.user_entry.get(),self.pass_entry.get())
-        if not user:
-            messagebox.showerror("Lỗi", "Sai tài khoản hoặc mật khẩu")
+        username = self.user_entry.get().strip()
+        password = self.pass_entry.get().strip()
+
+        if not username or not password:
+            messagebox.showwarning(
+                "Thông báo",
+                "Vui lòng nhập đầy đủ tài khoản và mật khẩu."
+            )
             return
+
+        user = login_user(username, password)
+
+        if not user:
+            messagebox.showerror(
+                "Lỗi",
+                "Sai tài khoản hoặc mật khẩu."
+            )
+            return
+
         self.on_success(user)
 
     
