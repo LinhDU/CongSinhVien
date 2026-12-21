@@ -6,7 +6,6 @@ from ui.profile_view import ProfileView
 from ui.transcript_view import TranscriptView
 from ui.teacher_entry_view import TeacherEntryView
 
-
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
