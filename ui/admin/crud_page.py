@@ -182,8 +182,9 @@ class CrudPage(ctk.CTkFrame):
         keyword = self.search_entry.get().strip().lower()
         keys = [s["key"] for s in self._col_specs]
         self._filtered = [
-            row for row in self.rows
-            if not keyword or keyword in " ".join(str(row.get(k, "")) for k in keys).lower()
+          row for row in self.rows
+          if self.matches_filter(row)
+          and (not keyword or keyword in " ".join(str(row.get(k, "")) for k in keys).lower())
         ]
 
         total = len(self._filtered)
@@ -334,6 +335,8 @@ class CrudPage(ctk.CTkFrame):
 
     # Lớp con cài đặt
     def fetch(self): raise NotImplementedError
+    def build_filters(self, toolbar): pass
+    def matches_filter(self, row): return True
     def form_fields(self, row): raise NotImplementedError
     def save(self, data, is_new): raise NotImplementedError
     def delete(self, row): raise NotImplementedError
