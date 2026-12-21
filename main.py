@@ -5,6 +5,7 @@ from ui.login_view import LoginView
 from ui.profile_view import ProfileView
 from ui.transcript_view import TranscriptView
 from ui.teacher_entry_view import TeacherEntryView
+from ui.profile_teacher import TeacherProfileView
 
 class App(ctk.CTk):
     def __init__(self):
@@ -110,6 +111,19 @@ class App(ctk.CTk):
             )
             teacher_entry_btn.pack(fill="x", padx=12, pady=4)
             self.nav_buttons["teacher_entry"] = teacher_entry_btn
+            teacher_profile_btn = ctk.CTkButton(
+                sidebar,
+                text="Hồ sơ giảng viên",
+                anchor="w",
+                height=38,
+                fg_color="transparent",
+                hover_color="#F2F2F4",
+                text_color=COLORS["text_primary"],
+                font=("Segoe UI", 13, "bold"),
+                command=lambda: self.switch_page("teacher_profile", user),
+            )
+            teacher_profile_btn.pack(fill="x", padx=12, pady=4)
+            self.nav_buttons["teacher_profile"] = teacher_profile_btn
 
         ctk.CTkButton(
             sidebar,
@@ -181,7 +195,11 @@ class App(ctk.CTk):
                 role=role,
                 teacher_code=user["username"],
             ).pack(fill="both", expand=True)
-
+        elif tab_id == "teacher_profile" and role == "teacher":
+            TeacherProfileView(
+                self.content_area, teacher_code=user["username"]
+            ).pack(fill="both", expand=True)
+            
 
 if __name__ == "__main__":
     init_temp_db()

@@ -141,4 +141,29 @@ def init_temp_db():
             },
         ])
 
+    # 5. Khởi tạo hồ sơ giảng viên nếu chưa có (không ghi đè hồ sơ đã sửa)
+    db.teachers.create_index([("teacher_code", ASCENDING)], unique=True)
+    db.teachers.update_one(
+        {"teacher_code": "GV001"},
+        {"$setOnInsert": {
+            "teacher_code": "GV001",
+            "full_name": "ThS. Nguyễn Văn Minh",
+            "department": "Công nghệ thông tin",
+            "position": "Giảng viên",
+            "degree": "Thạc sĩ",
+            "academic_rank": "-",
+            "specialization": "Công nghệ phần mềm",
+            "contract_type": "Cơ hữu",
+            "start_date": "01/09/2018",
+            "office": "P.A701",
+            "dob": "15/03/1985",
+            "gender": "Nam",
+            "mobile": "0900000001",
+            "email": "minhnv@example.com",
+            "province": "Hà Nội",
+            "country": "Việt Nam",
+        }},
+        upsert=True,
+    )
+
     print("✅ Đã đồng bộ dữ liệu MongoDB Atlas thành công!")

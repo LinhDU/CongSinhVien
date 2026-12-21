@@ -170,3 +170,10 @@ def upsert_score(student_code: str, subject_code: str, semester: str, midterm: f
 def delete_score(score_id: str):
     db = get_connection()
     db.scores.delete_one({"_id": ObjectId(score_id)})
+
+
+def get_teacher_profile(teacher_code: str):
+    db = get_connection()
+    return db.teachers.find_one(
+        {"teacher_code": teacher_code.strip().upper()}, {"_id": 0}
+    )
