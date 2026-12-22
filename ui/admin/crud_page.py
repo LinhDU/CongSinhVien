@@ -182,9 +182,9 @@ class CrudPage(ctk.CTkFrame):
         keyword = self.search_entry.get().strip().lower()
         keys = [s["key"] for s in self._col_specs]
         self._filtered = [
-          row for row in self.rows
-          if self.matches_filter(row)
-          and (not keyword or keyword in " ".join(str(row.get(k, "")) for k in keys).lower())
+            row for row in self.rows
+            if self.matches_filter(row)
+            and (not keyword or keyword in " ".join(str(row.get(k, "")) for k in keys).lower())
         ]
 
         total = len(self._filtered)
@@ -221,15 +221,33 @@ class CrudPage(ctk.CTkFrame):
                 align = spec.get("align", "w")
                 justify = "right" if align == "e" else ("center" if align == "center" else "left")
 
-                label = ctk.CTkLabel(
-                    row_frame,
-                    text=text,
-                    font=font,
-                    text_color=color,
-                    anchor=align,
-                    justify=justify,
-                    wraplength=spec.get("wrap", 0),
-                )
+                link_method = spec.get("link")
+                if link_method:
+                    handler = getattr(self, link_method)
+                    label = ctk.CTkButton(
+                        row_frame,
+                        text=text,
+                        width=0,
+                        height=26,
+                        corner_radius=4,
+                        fg_color="transparent",
+                        hover_color=THEME["primary_light"],
+                        text_color=color,
+                        font=font + ("underline",) if isinstance(font, tuple) else font,
+                        anchor=align,
+                        cursor="hand2",
+                        command=lambda fn=handler, r=row_data: fn(r),
+                    )
+                else:
+                    label = ctk.CTkLabel(
+                        row_frame,
+                        text=text,
+                        font=font,
+                        text_color=color,
+                        anchor=align,
+                        justify=justify,
+                        wraplength=spec.get("wrap", 0),
+                    )
                 label.grid(row=0, column=idx, padx=12, pady=13, sticky="ew")
                 hover_targets.append(label)
 

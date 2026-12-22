@@ -261,11 +261,11 @@ class FormDialog(ctk.CTkToplevel):
         body = ctk.CTkScrollableFrame(self, fg_color="transparent")
         body.pack(fill="both", expand=True, padx=14, pady=(0, 6))
 
-        for field in fields:
+        def render_field(parent, field, pad_x=10):
             key = field["key"]
             if field.get("check"):
                 widget = ctk.CTkCheckBox(
-                    body,
+                    parent,
                     text=field["label"],
                     font=("Segoe UI", 12),
                     text_color=THEME["text_primary"],
@@ -274,63 +274,63 @@ class FormDialog(ctk.CTkToplevel):
                 )
                 if values.get(key, True):
                     widget.select()
-                widget.pack(anchor="w", padx=10, pady=10)
+                widget.pack(anchor="w", padx=pad_x, pady=10)
             else:
                 ctk.CTkLabel(
-                    body,
+                    parent,
                     text=field["label"],
                     font=("Segoe UI", 12, "bold"),
                     text_color=THEME["text_primary"],
-                ).pack(anchor="w", padx=10, pady=(2, 0))
+                ).pack(anchor="w", padx=pad_x, pady=(2, 0))
 
                 raw = values.get(key, "")
                 value = "" if raw is None else str(raw)
 
                 if "options" in field:
                     widget = ttk.Combobox(
-                        body, values=field["options"], state="readonly", font=("Segoe UI", 10)
+                        parent, values=field["options"], state="readonly", font=("Segoe UI", 10)
                     )
                     shown = next((o for o in field["options"] if o.split(" - ")[0] == value), value)
                     widget.set(shown)
                     if field.get("locked"):
                         widget.configure(state="disabled")
-                    widget.pack(fill="x", padx=10, pady=(4, 10), ipady=5)
+                    widget.pack(fill="x", padx=pad_x, pady=(4, 10), ipady=5)
 
                 elif "option_menu" in field:
                     options = field["option_menu"]
                     widget = ctk.CTkOptionMenu(
-                        body,
+                        parent,
                         values=options,
                         height=36,
                         corner_radius=6,
-                        fg_color=THEME["background"],
+                        fg_color=THEME["primary"],
                         button_color=THEME["primary"],
                         button_hover_color=THEME["primary_hover"],
-                        text_color=THEME["text_primary"],
+                        text_color="#FFFFFF",
                         dropdown_fg_color=THEME["surface"],
                         dropdown_text_color=THEME["text_primary"],
                     )
-
                     selected = value if value in options else field.get("default", options[0])
                     widget.set(selected)
                     if field.get("locked"):
                         widget.configure(state="disabled")
-                        widget.pack(fill="x", padx=10, pady=(4, 10))
+                    widget.pack(fill="x", padx=pad_x, pady=(4, 10))
 
                 elif "multi_check" in field:
                     raw_list = raw if isinstance(raw, list) else ([str(raw).strip()] if raw else [])
                     if not raw_list and field.get("default"):
                         raw_list = list(field["default"])
                     box = ctk.CTkFrame(
-                        body,
+                        parent,
                         fg_color=THEME["background"],
                         border_width=1,
                         border_color=THEME["border"],
                         corner_radius=6,
                     )
-                    box.pack(fill="x", padx=10, pady=(4, 10))
+                    box.pack(fill="x", padx=pad_x, pady=(4, 10))
+                    box.grid_columnconfigure((0, 1), weight=1, uniform="mc")
                     widget = {}
-                    for opt in field["multi_check"]:
+                    for idx, opt in enumerate(field["multi_check"]):
                         cb = ctk.CTkCheckBox(
                             box,
                             text=opt,
@@ -341,12 +341,12 @@ class FormDialog(ctk.CTkToplevel):
                         )
                         if opt in raw_list:
                             cb.select()
-                        cb.pack(anchor="w", padx=12, pady=4)
+                        cb.grid(row=idx // 2, column=idx % 2, sticky="w", padx=12, pady=5)
                         widget[opt] = cb
 
                 else:
                     widget = ctk.CTkEntry(
-                        body,
+                        parent,
                         height=36,
                         corner_radius=6,
                         fg_color=THEME["background"],
@@ -361,9 +361,26 @@ class FormDialog(ctk.CTkToplevel):
                             text_color=THEME["text_secondary"],
                             fg_color="#F0F0F2",
                         )
-                    widget.pack(fill="x", padx=10, pady=(4, 10))
+                    widget.pack(fill="x", padx=pad_x, pady=(4, 10))
 
             self.widgets[key] = widget
+
+        i = 0
+        while i < len(fields):
+            f1 = fields[i]
+            f2 = fields[i + 1] if (f1.get("half") and i + 1 < len(fields) and fields[i + 1].get("half")) else None
+            if f2:
+                pair = ctk.CTkFrame(body, fg_color="transparent")
+                pair.pack(fill="x", padx=10)
+                pair.grid_columnconfigure((0, 1), weight=1, uniform="half")
+                for col_idx, field in enumerate((f1, f2)):
+                    cell = ctk.CTkFrame(pair, fg_color="transparent")
+                    cell.grid(row=0, column=col_idx, sticky="ew", padx=(0, 6) if col_idx == 0 else (6, 0))
+                    render_field(cell, field, pad_x=0)
+                i += 2
+            else:
+                render_field(body, f1, pad_x=10)
+                i += 1
 
         self.after(150, self._focus_dialog)
 
