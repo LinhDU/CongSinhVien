@@ -98,19 +98,7 @@ class App(ctk.CTk):
 
         # Chỉ Giảng viên thấy Lớp học & Nhập điểm
         elif role == "teacher":
-            teacher_entry_btn = ctk.CTkButton(
-                sidebar,
-                text="Lớp học & Nhập điểm",
-                anchor="w",
-                height=38,
-                fg_color=COLORS["primary_light"],
-                hover_color=COLORS["primary_light"],
-                text_color=COLORS["primary"],
-                font=("Segoe UI", 13, "bold"),
-                command=lambda: self.switch_page("teacher_entry", user),
-            )
-            teacher_entry_btn.pack(fill="x", padx=12, pady=4)
-            self.nav_buttons["teacher_entry"] = teacher_entry_btn
+            
             teacher_profile_btn = ctk.CTkButton(
                 sidebar,
                 text="Hồ sơ giảng viên",
@@ -124,6 +112,20 @@ class App(ctk.CTk):
             )
             teacher_profile_btn.pack(fill="x", padx=12, pady=4)
             self.nav_buttons["teacher_profile"] = teacher_profile_btn
+
+            teacher_entry_btn = ctk.CTkButton(
+                sidebar,
+                text="Lớp học & Nhập điểm",
+                anchor="w",
+                height=38,
+                fg_color=COLORS["primary_light"],
+                hover_color=COLORS["primary_light"],
+                text_color=COLORS["primary"],
+                font=("Segoe UI", 13, "bold"),
+                command=lambda: self.switch_page("teacher_entry", user),
+            )
+            teacher_entry_btn.pack(fill="x", padx=12, pady=4)
+            self.nav_buttons["teacher_entry"] = teacher_entry_btn
 
         ctk.CTkButton(
             sidebar,
@@ -159,7 +161,7 @@ class App(ctk.CTk):
         self.content_area = ctk.CTkFrame(right_col, fg_color=COLORS["background"], corner_radius=0)
         self.content_area.pack(fill="both", expand=True)
 
-        default_page = "teacher_entry" if role == "teacher" else "profile"
+        default_page = "teacher_profile" if role == "teacher" else "profile"
         self.switch_page(default_page, user)
 
     def switch_page(self, tab_id: str, user: dict):
