@@ -5,7 +5,7 @@ from ui.login_view import LoginView
 from ui.profile_view import ProfileView
 from ui.transcript_view import TranscriptView
 from ui.teacher_entry_view import TeacherEntryView
-from ui.profile_teacher import TeacherProfileView
+from ui.admin.admin_view import AdminView
 
 class App(ctk.CTk):
     def __init__(self):
@@ -26,7 +26,16 @@ class App(ctk.CTk):
         if self.current_view:
             self.current_view.destroy()
 
-        role = user.get("role", "student")
+        role = str(user.get("role", "student")).strip().lower()
+
+        if role == "admin":
+            self.current_view = AdminView(
+                self,
+                user=user,
+                on_logout=self.show_login,
+            )
+            self.current_view.pack(fill="both", expand=True)
+            return
 
         wrapper = ctk.CTkFrame(self, fg_color=COLORS["background"])
         wrapper.pack(fill="both", expand=True)
@@ -98,21 +107,6 @@ class App(ctk.CTk):
 
         # Chỉ Giảng viên thấy Lớp học & Nhập điểm
         elif role == "teacher":
-            
-            teacher_profile_btn = ctk.CTkButton(
-                sidebar,
-                text="Hồ sơ giảng viên",
-                anchor="w",
-                height=38,
-                fg_color="transparent",
-                hover_color="#F2F2F4",
-                text_color=COLORS["text_primary"],
-                font=("Segoe UI", 13, "bold"),
-                command=lambda: self.switch_page("teacher_profile", user),
-            )
-            teacher_profile_btn.pack(fill="x", padx=12, pady=4)
-            self.nav_buttons["teacher_profile"] = teacher_profile_btn
-
             teacher_entry_btn = ctk.CTkButton(
                 sidebar,
                 text="Lớp học & Nhập điểm",
@@ -161,7 +155,7 @@ class App(ctk.CTk):
         self.content_area = ctk.CTkFrame(right_col, fg_color=COLORS["background"], corner_radius=0)
         self.content_area.pack(fill="both", expand=True)
 
-        default_page = "teacher_profile" if role == "teacher" else "profile"
+        default_page = "teacher_entry" if role == "teacher" else "profile"
         self.switch_page(default_page, user)
 
     def switch_page(self, tab_id: str, user: dict):
@@ -197,11 +191,7 @@ class App(ctk.CTk):
                 role=role,
                 teacher_code=user["username"],
             ).pack(fill="both", expand=True)
-        elif tab_id == "teacher_profile" and role == "teacher":
-            TeacherProfileView(
-                self.content_area, teacher_code=user["username"]
-            ).pack(fill="both", expand=True)
-            
+
 
 if __name__ == "__main__":
     init_temp_db()
