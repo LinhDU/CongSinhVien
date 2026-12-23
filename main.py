@@ -6,6 +6,7 @@ from ui.profile_view import ProfileView
 from ui.transcript_view import TranscriptView
 from ui.teacher_entry_view import TeacherEntryView
 from ui.admin.admin_view import AdminView
+from ui.profile_teacher import TeacherProfileView
 
 class App(ctk.CTk):
     def __init__(self):
@@ -107,12 +108,25 @@ class App(ctk.CTk):
 
         # Chỉ Giảng viên thấy Lớp học & Nhập điểm
         elif role == "teacher":
+            teacher_profile_teacher_btn = ctk.CTkButton(
+                sidebar,
+                text = "Hồ sơ giáo viên",
+                anchor="w",
+                height= 38,
+                fg_color=COLORS["primary_light"],
+                hover_color= COLORS["primary_light"],
+                text_color= COLORS["primary"],
+                font=("Segoe UI", 13, "bold"),
+                command=lambda: self.switch_page("teacher_profile",user)
+            )
+            teacher_profile_teacher_btn.pack(fill = "x", padx = 12, pady = 4)
+            self.nav_buttons["teacher_profile"]= teacher_profile_teacher_btn
             teacher_entry_btn = ctk.CTkButton(
                 sidebar,
                 text="Lớp học & Nhập điểm",
                 anchor="w",
                 height=38,
-                fg_color=COLORS["primary_light"],
+                fg_color="transparent", 
                 hover_color=COLORS["primary_light"],
                 text_color=COLORS["primary"],
                 font=("Segoe UI", 13, "bold"),
@@ -155,11 +169,15 @@ class App(ctk.CTk):
         self.content_area = ctk.CTkFrame(right_col, fg_color=COLORS["background"], corner_radius=0)
         self.content_area.pack(fill="both", expand=True)
 
-        default_page = "teacher_entry" if role == "teacher" else "profile"
+        if role == "teacher":
+            default_page = "teacher_profile"
+        else:
+            default_page = "profile"
         self.switch_page(default_page, user)
 
+
     def switch_page(self, tab_id: str, user: dict):
-        role = user.get("role", "student")
+        role = str(user.get("role", "student")).strip().lower()
         for tid, btn in self.nav_buttons.items():
             if tid == tab_id:
                 btn.configure(
@@ -185,12 +203,19 @@ class App(ctk.CTk):
                 student_code=user["username"],
                 role=role,
             ).pack(fill="both", expand=True)
+        elif tab_id == "teacher_profile" and role == "teacher":
+            TeacherProfileView(
+                self.content_area,
+                teacher_code=user["username"],
+                ).pack(fill="both", expand=True)
+                    
         elif tab_id == "teacher_entry" and role == "teacher":
             TeacherEntryView(
                 self.content_area,
                 role=role,
                 teacher_code=user["username"],
             ).pack(fill="both", expand=True)
+        
 
 
 if __name__ == "__main__":
