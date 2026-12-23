@@ -1,16 +1,16 @@
 import customtkinter as ctk
 
 from .accounts_page import AccountsPage
+from .classes_page import ClassesPage
 from .components import THEME, make_page_header
 from .courses_page import CoursesPage
 from .dashboard_page import DashboardPage
-from .scores_page import ScoresPage
 from .students_page import StudentsPage
 
 PAGES = {
     "students": StudentsPage,
     "courses": CoursesPage,
-    "scores": ScoresPage,
+    "classes": ClassesPage,
     "accounts": AccountsPage,
 }
 
@@ -19,8 +19,8 @@ class AdminView(ctk.CTkFrame):
     MENU_ITEMS = [
         ("Tổng quan", "dashboard", "TỔNG QUAN HỆ THỐNG · QUẢN TRỊ VIÊN"),
         ("Quản lý sinh viên", "students", "QUẢN LÝ SINH VIÊN"),
-        ("Danh mục môn học", "courses", "CẤU HÌNH MÔN HỌC · QUẢN TRỊ VIÊN"),
-        ("Quản lý điểm", "scores", "QUẢN LÝ ĐIỂM THI"),
+        ("Danh mục môn học", "courses", "DANH MỤC MÔN HỌC"),
+        ("Quản lý lớp học", "classes", "QUẢN LÝ LỚP HỌC"),
         ("Quản lý tài khoản", "accounts", "QUẢN LÝ TÀI KHOẢN"),
     ]
     PAGE_TITLES = {key: heading for _, key, heading in MENU_ITEMS}

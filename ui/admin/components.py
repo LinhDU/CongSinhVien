@@ -1,5 +1,5 @@
 from tkinter import messagebox, ttk
-
+from PIL import Image, ImageDraw
 import customtkinter as ctk
 from pymongo.errors import PyMongoError
 
@@ -412,3 +412,26 @@ class FormDialog(ctk.CTkToplevel):
             messagebox.showerror("Lỗi cơ sở dữ liệu", str(error), parent=self)
             return
         self.destroy()
+
+def make_pencil_icon(color: str = "#666666", size: int = 16) -> ctk.CTkImage:
+    s = 64
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    w = 5
+    d.polygon([(14, 50), (18, 36), (44, 10), (54, 20), (28, 46)], outline=color, width=w)
+    d.line([(39, 15), (49, 25)], fill=color, width=w)
+    d.line([(18, 36), (28, 46)], fill=color, width=w)
+    return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))
+
+
+def make_trash_icon(color: str = "#C62828", size: int = 16) -> ctk.CTkImage:
+    s = 64
+    img = Image.new("RGBA", (s, s), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    w = 5
+    d.line([(12, 18), (52, 18)], fill=color, width=w)
+    d.rounded_rectangle([(24, 9), (40, 18)], radius=3, outline=color, width=w)
+    d.rounded_rectangle([(17, 18), (47, 54)], radius=5, outline=color, width=w)
+    d.line([(27, 27), (27, 45)], fill=color, width=w)
+    d.line([(37, 27), (37, 45)], fill=color, width=w)
+    return ctk.CTkImage(light_image=img, dark_image=img, size=(size, size))

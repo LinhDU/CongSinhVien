@@ -119,7 +119,7 @@ class StudentsPage(ctk.CTkFrame):
             bar,
             values=cohort_options,
             width=150,
-            height=34,
+            height=32,
             corner_radius=6,
             fg_color=THEME["primary"],
             button_color=THEME["primary"],

@@ -1,20 +1,38 @@
-from repositories import admin_repo as repo
-from .crud_page import CrudPage
-from .components import THEME
-import customtkinter as ctk
 import tkinter as tk
+import customtkinter as ctk
+from config.database import DB_NAME, get_connection
+from repositories import admin_repo as repo
+from .components import THEME, make_pencil_icon, make_trash_icon
+from tkinter import messagebox
+from pymongo.database import Database
 
-from .components import THEME, make_badge, make_button
+def _get_db():
+    conn = get_connection()
+    return conn if isinstance(conn, Database) else conn[DB_NAME]
 
-ACADEMIC_YEARS = ["Tất cả năm", "2026-2027", "2025-2026", "2024-2025"]
-TERM_MAP = {
-    "Tất cả kỳ": "",
-    "Học kỳ 1": "HK1",
-    "Học kỳ 2": "HK2",
-    "Học kỳ 3": "HK3",
-    "HKHE": "HKHE",
-    "Học kỳ tăng cường": "HKTC",
-}
+def _get_subjects_col(db):
+    names = db.list_collection_names()
+    for candidate in ("courses", "subjects", "mon_hoc"):
+        if candidate in names and db[candidate].count_documents({}) > 0:
+            return db[candidate]
+    for name in names:
+        doc = db[name].find_one({"subject_code": {"$exists": True}, "subject_name": {"$exists": True}})
+        if doc and "student_code" not in doc:
+            return db[name]
+    return db["courses"] if "courses" in names else db["subjects"]
+
+def _fetch_all_courses() -> list[dict]:
+    for fn_name in ("list_courses", "list_subjects", "get_courses", "get_subjects"):
+        fn = getattr(repo, fn_name, None)
+        if callable(fn):
+            rows = list(fn())
+            if rows:
+                return rows
+    db = _get_db()
+    col = _get_subjects_col(db)
+    rows = list(col.find({}, {"_id": 0}).sort("subject_code", 1))
+    print(f"[DEBUG] collections={db.list_collection_names()} | picked={col.name} | count={len(rows)}")
+    return rows
 
 DEFAULT_MAJOR = "Công nghệ thông tin"
 MAJORS = [
@@ -27,436 +45,541 @@ MAJORS = [
     "Khoa học dữ liệu",
 ]
 
-def _get_majors(row) -> list[str]:
+PAGE_SIZE = 12
+
+
+def _get_majors(row: dict) -> list[str]:
     majors = row.get("majors")
     if isinstance(majors, list) and majors:
         return [str(m).strip() for m in majors if str(m).strip()]
     old = str(row.get("major") or "").strip()
     return [old] if old else [DEFAULT_MAJOR]
 
-class CoursesPage(CrudPage):
-    item_name = "môn học"
-    selected_major = DEFAULT_MAJOR
-    selected_year = "Tất cả năm"
-    selected_term = "Tất cả kỳ"
-    _course_semesters = {}
-    columns = [
-        {"key": "subject_code", "label": "MÃ MÔN", "weight": 2, "align": "w", "role": "code", "link": "open_course_classes"},
-        {"key": "subject_name", "label": "TÊN MÔN HỌC", "weight": 4, "align": "w", "role": "normal", "wrap": 185},
-        {
-            "key": "total_periods",
-            "label": "SỐ TIẾT\nHỌC",
-            "weight": 2,
-            "align": "e",
-            "role": "metric",
-            "format": lambda v, _r: f"{v}" if v not in (None, "") else "-",
-        },
-        {"key": "credits", "label": "TÍN\nCHỈ", "weight": 1, "align": "e", "role": "mono_muted"},
-        {"key": "classroom", "label": "PHÒNG\nHỌC", "weight": 2, "align": "w", "role": "mono_muted"},
-        {"key": "teacher_display", "label": "GIẢNG VIÊN", "weight": 3, "align": "w", "role": "normal", "wrap": 135},
-        {"key": "knowledge_block", "label": "KHỐI KIẾN THỨC", "weight": 3, "align": "w", "role": "muted", "wrap": 135},
-    ]
 
-    def open_course_classes(self, course_row):
-        subject_code = course_row["subject_code"]
-        subject_name = course_row.get("subject_name", "")
+class CourseFormDialog(ctk.CTkToplevel):
+    def __init__(self, parent, row: dict | None, default_major: str, existing_codes: list[str], on_save):
+        super().__init__(parent)
+        self.row = row
+        self.is_new = row is None
+        self.existing_codes = {c.upper() for c in existing_codes}
+        self.on_save = on_save
 
-        # Ẩn bảng danh mục môn học
-        self.toolbar.pack_forget()
-        self.toast_frame.pack_forget()
-        self.pager.pack_forget()
-        self.table_card.pack_forget()
+        self.title("Thêm học phần" if self.is_new else "Cập nhật học phần")
+        self.geometry("480x560")
+        self.resizable(False, False)
+        self.configure(fg_color=THEME["surface"])
+        self.transient(parent.winfo_toplevel())
+        self.grab_set()
 
-        self.class_view = ctk.CTkFrame(self, fg_color="transparent")
-        self.class_view.pack(fill="both", expand=True)
+        self._build_ui(default_major)
 
-        # Lấy khóa học của từng sinh viên từ collection students
-        cohorts = {
-            s["student_code"]: s.get("cohort") or "-"
-            for s in repo.list_students()
-        }
+    def _build_ui(self, default_major: str):
+        footer = ctk.CTkFrame(self, fg_color=THEME["surface"])
+        footer.pack(side="bottom", fill="x", padx=24, pady=12)
 
-        # Gom sinh viên đăng ký theo lớp học phần (mặc định: {subject_code}01, vd CS30101)
-        sections: dict[str, dict[str, dict]] = {}
-        for sc in repo.list_scores():
-            if sc.get("subject_code") != subject_code:
-                continue
-            if not self._semester_matches(str(sc.get("semester", ""))):
-                continue
-            sec_code = str(sc.get("section_code") or f"{subject_code}01").strip().upper()
-            sv_code = sc["student_code"]
-            sections.setdefault(sec_code, {})[sv_code] = {
-                "student_code": sv_code,
-                "full_name": sc.get("full_name") or "-",
-                "cohort": cohorts.get(sv_code, "-"),
-                "midterm_score": sc.get("midterm_score"),
-                "final_score": sc.get("final_score"),
-                "total_score": sc.get("total_score"),
-            }
+        ctk.CTkButton(
+            footer, text="Lưu", width=96, height=36, corner_radius=6,
+            fg_color=THEME["primary"], hover_color="#6D0000",
+            text_color="#FFFFFF", font=("Segoe UI", 13, "bold"),
+            command=self._submit,
+        ).pack(side="right")
+        ctk.CTkButton(
+            footer, text="Hủy", width=88, height=36, corner_radius=6,
+            fg_color="#FFFFFF", hover_color="#F7E8E8",
+            border_width=1, border_color=THEME["primary"],
+            text_color=THEME["primary"], font=("Segoe UI", 13, "bold"),
+            command=self.destroy,
+        ).pack(side="right", padx=(0, 8))
 
-        # Thanh tiêu đề trên cùng
-        top = ctk.CTkFrame(
-            self.class_view,
-            fg_color=THEME["surface"],
-            border_width=1,
-            border_color=THEME["border"],
-            corner_radius=12,
-        )
-        top.pack(fill="x", pady=(0, 12))
+        tk.Frame(self, height=1, bg=THEME["divider"]).pack(side="bottom", fill="x")
 
-        make_button(
-            top, "← Danh mục môn", self._close_course_classes,
-            width=142, height=34, outline=True, side="left", padx=(14, 12), pady=12,
-        )
+        body = ctk.CTkScrollableFrame(self, fg_color="transparent")
+        body.pack(fill="both", expand=True, padx=16, pady=(16, 8))
+
+        title_text = "Thêm học phần" if self.is_new else "Cập nhật học phần"
         ctk.CTkLabel(
-            top,
-            text=f"{subject_code} - {subject_name}",
-            font=("Segoe UI", 14, "bold"),
+            body, text=title_text,
+            font=("Segoe UI", 16, "bold"),
             text_color=THEME["text_primary"],
-        ).pack(side="left", padx=(0, 10))
-        make_badge(top, f"{len(sections)} lớp").pack(side="left")
+        ).pack(anchor="w")
+        ctk.CTkFrame(body, width=36, height=3, fg_color=THEME["primary"], corner_radius=2).pack(anchor="w", pady=(4, 12))
 
-        scroll = ctk.CTkScrollableFrame(
-            self.class_view,
-            fg_color="transparent",
-            scrollbar_button_color="#D4D4D8",
-            scrollbar_button_hover_color="#A1A1AA",
+        # Mã HP
+        ctk.CTkLabel(body, text="Mã HP *", font=("Segoe UI", 12, "bold"), text_color=THEME["text_primary"]).pack(anchor="w")
+        self.code_entry = ctk.CTkEntry(
+            body, height=36, corner_radius=6,
+            font=("Consolas", 13),
+            fg_color="#F0F0F2" if not self.is_new else "#F7F7F8",
+            border_color=THEME["border"],
+            text_color=THEME["text_secondary"] if not self.is_new else THEME["text_primary"],
         )
-        scroll.pack(fill="both", expand=True)
+        self.code_entry.pack(fill="x", pady=(4, 10))
+        if not self.is_new:
+            self.code_entry.insert(0, str(self.row.get("subject_code", "")))
+            self.code_entry.configure(state="disabled")
+        else:
+            self.code_entry.configure(placeholder_text="Ví dụ: CS305")
 
-        if not sections:
-            empty = ctk.CTkFrame(
-                scroll,
-                fg_color=THEME["surface"],
-                border_width=1,
-                border_color=THEME["border"],
-                corner_radius=12,
-            )
-            empty.pack(fill="x")
-            ctk.CTkLabel(
-                empty,
-                text="Chưa có lớp hoặc sinh viên đăng ký môn học này trong kỳ đã chọn.",
-                font=("Segoe UI", 13),
-                text_color=THEME["text_secondary"],
-            ).pack(pady=40)
-            return
+        # Tên học phần
+        ctk.CTkLabel(body, text="Tên học phần *", font=("Segoe UI", 12, "bold"), text_color=THEME["text_primary"]).pack(anchor="w")
+        self.name_entry = ctk.CTkEntry(
+            body, height=36, corner_radius=6,
+            font=("Segoe UI", 13),
+            fg_color="#F7F7F8", border_color=THEME["border"],
+            text_color=THEME["text_primary"],
+            placeholder_text="Ví dụ: Phân tích thiết kế hệ thống",
+        )
+        self.name_entry.pack(fill="x", pady=(4, 10))
+        if not self.is_new:
+            self.name_entry.insert(0, str(self.row.get("subject_name", "")))
 
-        cols = [
-            ("STT", 1, "center"),
-            ("MÃ SINH VIÊN", 2, "w"),
-            ("HỌ VÀ TÊN", 5, "w"),
-            ("KHÓA", 2, "w"),
-            ("", 1, "center"),
-        ]
-        for sec_code in sorted(sections.keys()):
-            students = sorted(sections[sec_code].values(), key=lambda x: x["student_code"])
-            card = ctk.CTkFrame(
-                scroll,
-                fg_color=THEME["surface"],
-                border_width=1,
-                border_color=THEME["border"],
-                corner_radius=12,
-            )
-            card.pack(fill="x", pady=(0, 12))
+        # Số tín chỉ & Số tiết
+        num_row = ctk.CTkFrame(body, fg_color="transparent")
+        num_row.pack(fill="x", pady=(0, 10))
+        num_row.grid_columnconfigure(0, weight=1)
+        num_row.grid_columnconfigure(1, weight=1)
 
-            sec_bar = ctk.CTkFrame(card, fg_color="transparent")
-            sec_bar.pack(fill="x", padx=16, pady=12)
-            ctk.CTkLabel(
-                sec_bar,
-                text=f"Lớp {sec_code}",
-                font=("Consolas", 14, "bold"),
+        left = ctk.CTkFrame(num_row, fg_color="transparent")
+        left.grid(row=0, column=0, sticky="ew", padx=(0, 6))
+        ctk.CTkLabel(left, text="Số tín chỉ *", font=("Segoe UI", 12, "bold"), text_color=THEME["text_primary"]).pack(anchor="w")
+        self.credits_entry = ctk.CTkEntry(
+            left, height=36, corner_radius=6, font=("Consolas", 13),
+            fg_color="#F7F7F8", border_color=THEME["border"], text_color=THEME["text_primary"],
+            placeholder_text="3",
+        )
+        self.credits_entry.pack(fill="x", pady=(4, 0))
+        if not self.is_new and self.row.get("credits") not in (None, ""):
+            self.credits_entry.insert(0, str(self.row.get("credits")))
+
+        right = ctk.CTkFrame(num_row, fg_color="transparent")
+        right.grid(row=0, column=1, sticky="ew", padx=(6, 0))
+        ctk.CTkLabel(right, text="Số tiết *", font=("Segoe UI", 12, "bold"), text_color=THEME["text_primary"]).pack(anchor="w")
+        self.periods_entry = ctk.CTkEntry(
+            right, height=36, corner_radius=6, font=("Consolas", 13),
+            fg_color="#F7F7F8", border_color=THEME["border"], text_color=THEME["text_primary"],
+            placeholder_text="45",
+        )
+        self.periods_entry.pack(fill="x", pady=(4, 0))
+        if not self.is_new and self.row.get("total_periods") not in (None, ""):
+            self.periods_entry.insert(0, str(self.row.get("total_periods")))
+
+        # Ngành học (chọn nhiều)
+        ctk.CTkLabel(
+            body, text="Ngành học * (chọn nhiều)",
+            font=("Segoe UI", 12, "bold"), text_color=THEME["text_primary"],
+        ).pack(anchor="w", pady=(0, 4))
+
+        box = ctk.CTkFrame(
+            body, fg_color="#F7F7F8",
+            border_width=1, border_color=THEME["border"], corner_radius=6,
+        )
+        box.pack(fill="x", pady=(0, 4))
+        box.grid_columnconfigure(0, weight=1)
+        box.grid_columnconfigure(1, weight=1)
+
+        selected_init = set(_get_majors(self.row)) if not self.is_new else {default_major}
+        self.major_vars: dict[str, tk.BooleanVar] = {}
+        for idx, major in enumerate(MAJORS):
+            var = tk.BooleanVar(value=major in selected_init)
+            self.major_vars[major] = var
+            cb = ctk.CTkCheckBox(
+                box, text=major, variable=var,
+                font=("Segoe UI", 12),
                 text_color=THEME["text_primary"],
-            ).pack(side="left", padx=(0, 10))
-            make_badge(sec_bar, f"{len(students)} sinh viên").pack(side="left")
-
-            hdr = ctk.CTkFrame(card, fg_color=THEME["background"], corner_radius=0)
-            hdr.pack(fill="x", padx=2)
-            for i, (title, weight, align) in enumerate(cols):
-                hdr.grid_columnconfigure(i, weight=weight, uniform="cls_sv")
-                ctk.CTkLabel(
-                    hdr, text=title,
-                    font=("Segoe UI", 10, "bold"),
-                    text_color=THEME["text_secondary"],
-                    anchor=align,
-                ).grid(row=0, column=i, padx=14, pady=9, sticky="ew")
-            ctk.CTkFrame(card, height=1, fg_color=THEME["border"]).pack(fill="x")
-
-            for idx, sv in enumerate(students, start=1):
-                row = ctk.CTkFrame(
-                    card,
-                    fg_color=THEME["surface"] if idx % 2 else THEME["row_alt"],
-                    corner_radius=0,
-                )
-                row.pack(fill="x", padx=2)
-                for i, (_, weight, _) in enumerate(cols):
-                    row.grid_columnconfigure(i, weight=weight, uniform="cls_sv")
-
-                ctk.CTkLabel(
-                    row, text=str(idx),
-                    font=("Consolas", 12), text_color=THEME["text_secondary"], anchor="center",
-                ).grid(row=0, column=0, padx=14, pady=10, sticky="ew")
-                ctk.CTkLabel(
-                    row, text=sv["student_code"],
-                    font=("Consolas", 12, "bold"), text_color=THEME["primary"], anchor="w",
-                ).grid(row=0, column=1, padx=14, pady=10, sticky="ew")
-                ctk.CTkLabel(
-                    row, text=sv["full_name"],
-                    font=("Segoe UI", 12), text_color=THEME["text_primary"], anchor="w",
-                ).grid(row=0, column=2, padx=14, pady=10, sticky="ew")
-                ctk.CTkLabel(
-                    row, text=sv["cohort"],
-                    font=("Segoe UI", 12), text_color=THEME["text_secondary"], anchor="w",
-                ).grid(row=0, column=3, padx=14, pady=10, sticky="ew")
-
-                detail = ctk.CTkFrame(card, fg_color=THEME["row_alt"], corner_radius=0)
-
-                # Khung viền ngoài 1px sắc nét bằng tk.Frame
-                table_wrap = tk.Frame(detail, bg="#D4D4D8")
-                table_wrap.pack(fill="x", padx=(36, 20), pady=12)
-
-                sub_cols = [
-                    ("STT", 1, "center"),
-                    ("Tên thành phần", 4, "w"),
-                    ("Trọng số", 2, "center"),
-                    ("Điểm lần 1", 2, "center"),
-                    ("Điểm lần 2", 2, "center"),
-                    ("Điểm lần 3", 2, "center"),
-                ]
-
-                # Hàng tiêu đề đỏ + vạch kẻ dọc mảnh màu #A83232
-                hdr_sub = tk.Frame(table_wrap, bg="#A83232")
-                hdr_sub.pack(fill="x", padx=1, pady=(1, 0))
-                for ci, (t, w, al) in enumerate(sub_cols):
-                    hdr_sub.grid_columnconfigure(ci, weight=w, uniform=f"sub_{sec_code}_{idx}")
-                    cell = tk.Frame(hdr_sub, bg=THEME["primary"], height=36)
-                    cell.grid(row=0, column=ci, sticky="ew", padx=(1 if ci else 0, 0))
-                    cell.pack_propagate(False)
-                    tk.Label(
-                        cell, text=t,
-                        bg=THEME["primary"], fg="#FFFFFF",
-                        font=("Segoe UI", 10, "bold"),
-                        anchor=al,
-                    ).pack(fill="both", expand=True, padx=14 if al == "w" else 6)
-
-                # Các hàng dữ liệu + kẻ ngang/dọc 1px màu #D4D4D8
-                body_sub = tk.Frame(table_wrap, bg="#D4D4D8")
-                body_sub.pack(fill="x", padx=1, pady=(0, 1))
-                def _fmt(v):
-                    return "" if v in (None, "") else str(v)
-
-                sub_rows = [
-                    ("1", "Điểm quá trình", "60%", _fmt(sv.get("midterm_score")), "", ""),
-                    ("2", "Cuối kỳ", "40%", _fmt(sv.get("final_score")), "", ""),
-                    ("3", "Tổng kết", "", _fmt(sv.get("total_score")), "", ""),
-                ]
-                for ci, (_, w, _) in enumerate(sub_cols):
-                    body_sub.grid_columnconfigure(ci, weight=w, uniform=f"sub_{sec_code}_{idx}")
-                for ri, vals in enumerate(sub_rows):
-                    for ci, (_, _, al) in enumerate(sub_cols):
-                        cell = tk.Frame(body_sub, bg=THEME["surface"], height=34)
-                        cell.grid(
-                            row=ri, column=ci, sticky="ew",
-                            padx=(1 if ci else 0, 0), pady=(1, 0),
-                        )
-                        cell.pack_propagate(False)
-                        tk.Label(
-                            cell, text=vals[ci],
-                            bg=THEME["surface"],
-                            fg=THEME["primary"] if (ri == 2 and ci == 3) else THEME["text_primary"],
-                            font=("Segoe UI", 10, "bold" if ri == 2 and ci in (1, 3) else "normal"),
-                            anchor=al,
-                        ).pack(fill="both", expand=True, padx=14 if al == "w" else 6)
-
-                def _make_toggle(btn_ref, box_ref, sep_ref):
-                    state = {"open": False}
-                    def _toggle():
-                        state["open"] = not state["open"]
-                        if state["open"]:
-                            box_ref.pack(fill="x", padx=2, before=sep_ref)
-                            btn_ref.configure(text="▲", text_color=THEME["primary"])
-                        else:
-                            box_ref.pack_forget()
-                            btn_ref.configure(text="▼", text_color=THEME["text_secondary"])
-                    return _toggle
-
-                toggle_btn = ctk.CTkButton(
-                    row, text="▼", width=30, height=28,
-                    corner_radius=6,
-                    fg_color="transparent", hover_color=THEME["primary_light"],
-                    text_color=THEME["text_secondary"], font=("Segoe UI", 11),
-                )
-                toggle_btn.grid(row=0, column=4, padx=10, pady=8)
-
-                sep = ctk.CTkFrame(card, height=1, fg_color=THEME["divider"])
-                sep.pack(fill="x")
-                toggle_btn.configure(command=_make_toggle(toggle_btn, detail, sep))
-
-    def _close_course_classes(self):
-        if hasattr(self, "class_view") and self.class_view.winfo_exists():
-            self.class_view.destroy()
-        self.toolbar.pack(fill="x", pady=(0, 12))
-        self.pager.pack(side="bottom", fill="x", pady=(10, 0))
-        self.table_card.pack(fill="both", expand=True)
-
-    def fetch(self):
-        try:
-            if hasattr(repo, "list_teachers"):
-                teacher_docs = repo.list_teachers()
-            else:
-                from config.database import DB_NAME, get_connection
-                conn = get_connection()
-                if isinstance(conn, tuple):
-                    db = conn[-1]
-                elif hasattr(conn, "list_collection_names"):
-                    db = conn
-                else:
-                    db = conn[DB_NAME]
-                col = "teacher" if "teacher" in db.list_collection_names() else "teachers"
-                teacher_docs = list(db[col].find())
-        except Exception as err:
-            print("Lỗi đọc bảng teacher:", err)
-            teacher_docs = []
-
-        teachers = {
-            str(t.get("teacher_code") or t.get("username") or "").strip().upper(): (
-                t.get("full_name") or t.get("name") or ""
+                fg_color=THEME["primary"],
+                hover_color="#6D0000",
+                border_color="#B4B4BC",
+                corner_radius=4,
             )
-            for t in teacher_docs
-        }
-        self._course_semesters = {}
-        for sc in repo.list_scores():
-            self._course_semesters.setdefault(sc["subject_code"], set()).add(
-                str(sc.get("semester", "")).strip()
-            )
-        rows = repo.list_courses()
-        for r in rows:
-            code = str(r.get("teacher_code", "")).strip().upper()
-            name = teachers.get(code, "")
-            r["teacher_display"] = f"{code} - {name}" if name else (code or "-")
-        return rows
+            cb.grid(row=idx // 2, column=idx % 2, sticky="w", padx=10, pady=5)
 
-    def form_fields(self, row):
-        year_choices = [y for y in ACADEMIC_YEARS if y != "Tất cả năm"]
-        term_choices = [t for t, code in TERM_MAP.items() if code]
+    def _show_error(self, msg: str):
+        messagebox.showwarning("Thông báo", msg, parent=self)
 
-        rec_sem = str((row or {}).get("recommended_semester") or (row or {}).get("semester") or "").upper()
-        default_year = next((y for y in year_choices if y in rec_sem), None)
-        if not default_year:
-            default_year = self.selected_year if self.selected_year in year_choices else year_choices[0]
-
-        default_term = next((t for t in term_choices if TERM_MAP[t] in rec_sem), None)
-        if not default_term:
-            default_term = self.selected_term if self.selected_term in term_choices else term_choices[0]
-
-        default_majors = _get_majors(row) if row else (
-            [self.selected_major] if self.selected_major != "Tất cả ngành" else [DEFAULT_MAJOR]
+    def _submit(self):
+        code = (
+            str(self.row.get("subject_code", "")).strip().upper()
+            if not self.is_new
+            else self.code_entry.get().strip().upper()
         )
-        return [
-            {"key": "subject_code", "label": "Mã môn *"},
-            {"key": "subject_name", "label": "Tên môn học *"},
-            {"key": "total_periods", "label": "Số tiết *", "half": True},
-            {"key": "credits", "label": "Số tín chỉ *", "half": True},
-            {"key": "academic_year", "label": "Năm học *", "option_menu": year_choices, "default": default_year, "half": True},
-            {"key": "term_label", "label": "Học kỳ *", "option_menu": term_choices, "default": default_term, "half": True},
-            {"key": "classroom", "label": "Phòng học", "half": True},
-            {"key": "teacher_code", "label": "Giảng viên (mã GV)", "half": True},
-            {"key": "majors", "label": "Ngành học * (chọn nhiều)", "multi_check": MAJORS, "default": default_majors},
-            {"key": "knowledge_block", "label": "Khối kiến thức"},
-        ]
+        name = self.name_entry.get().strip()
+        credits_raw = self.credits_entry.get().strip()
+        periods_raw = self.periods_entry.get().strip()
+        majors = [m for m, v in self.major_vars.items() if v.get()]
 
-    def _make_filter_menu(self, parent, values, width, current, on_change):
-        menu = ctk.CTkOptionMenu(
-            parent,
-            values=values,
-            width=width,
-            height=36,
-            corner_radius=6,
-            fg_color=THEME["primary"],
-            button_color=THEME["primary"],
-            button_hover_color=THEME["primary_hover"],
-            text_color="#FFFFFF",
+        if not code:
+            return self._show_error("Vui lòng nhập mã học phần.")
+        if self.is_new and code in self.existing_codes:
+            return self._show_error(f"Mã học phần {code} đã tồn tại.")
+        if not name:
+            return self._show_error("Vui lòng nhập tên học phần.")
+        if not credits_raw.isdigit() or int(credits_raw) <= 0:
+            return self._show_error("Số tín chỉ phải là số nguyên lớn hơn 0.")
+        if not periods_raw.isdigit() or int(periods_raw) <= 0:
+            return self._show_error("Số tiết phải là số nguyên lớn hơn 0.")
+        if not majors:
+            return self._show_error("Vui lòng chọn ít nhất 1 ngành học.")
+
+        payload = {
+            "subject_code": code,
+            "subject_name": name,
+            "credits": int(credits_raw),
+            "total_periods": int(periods_raw),
+            "majors": majors,
+            "classroom": self.row.get("classroom", "-") if self.row else "-",
+            "teacher_code": self.row.get("teacher_code", "") if self.row else "",
+            "knowledge_block": self.row.get("knowledge_block", "-") if self.row else "-",
+        }
+        if self.row and self.row.get("recommended_semester"):
+            payload["recommended_semester"] = self.row["recommended_semester"]
+
+        self.on_save(payload, self.is_new)
+        self.destroy()
+
+
+class ConfirmDeleteDialog(ctk.CTkToplevel):
+    def __init__(self, parent, row: dict, on_confirm):
+        super().__init__(parent)
+        self.on_confirm = on_confirm
+        self.title("Xác nhận xóa")
+        self.geometry("380x170")
+        self.resizable(False, False)
+        self.configure(fg_color=THEME["surface"])
+        self.transient(parent.winfo_toplevel())
+        self.grab_set()
+
+        wrap = ctk.CTkFrame(self, fg_color="transparent")
+        wrap.pack(fill="both", expand=True, padx=24, pady=20)
+
+        ctk.CTkLabel(
+            wrap, text="Xác nhận xóa",
+            font=("Segoe UI", 15, "bold"), text_color=THEME["text_primary"],
+        ).pack(anchor="w")
+        ctk.CTkLabel(
+            wrap,
+            text=f"Xóa môn {row['subject_code']} - {row.get('subject_name', '')}?",
+            font=("Segoe UI", 13), text_color=THEME["text_secondary"],
+            wraplength=330, justify="left",
+        ).pack(anchor="w", pady=(8, 18))
+
+        btns = ctk.CTkFrame(wrap, fg_color="transparent")
+        btns.pack(fill="x")
+        ctk.CTkButton(
+            btns, text="Xóa", width=84, height=34, corner_radius=6,
+            fg_color="#C62828", hover_color="#A61C1C",
+            text_color="#FFFFFF", font=("Segoe UI", 13, "bold"),
+            command=lambda: (self.destroy(), self.on_confirm()),
+        ).pack(side="right")
+        ctk.CTkButton(
+            btns, text="Hủy", width=84, height=34, corner_radius=6,
+            fg_color="#FFFFFF", hover_color="#F7F7F8",
+            border_width=1, border_color=THEME["border"],
+            text_color=THEME["text_primary"], font=("Segoe UI", 13, "bold"),
+            command=self.destroy,
+        ).pack(side="right", padx=(0, 8))
+
+
+class CoursesPage(ctk.CTkFrame):
+    def __init__(self, master, user: dict | None = None, **kwargs):
+        super().__init__(master, fg_color="transparent", **kwargs)
+        self.user = user or {}
+        self.selected_major = DEFAULT_MAJOR
+        self.search_var = tk.StringVar(value="")
+        self.page = 1
+        self.all_rows: list[dict] = []
+        self._toast_after = None
+        self._edit_icon = make_pencil_icon(THEME["text_secondary"], 16)
+        self._delete_icon = make_trash_icon(THEME["error"], 16)
+
+        self._build_ui()
+        self.reload()
+
+    def _build_ui(self):
+        # Toolbar
+        toolbar = ctk.CTkFrame(
+            self, fg_color=THEME["surface"],
+            border_width=1, border_color=THEME["border"], corner_radius=12,
+        )
+        toolbar.pack(fill="x", pady=(0, 12))
+
+        left = ctk.CTkFrame(toolbar, fg_color="transparent")
+        left.pack(side="left", padx=14, pady=10)
+
+        self.search_entry = ctk.CTkEntry(
+            left, width=230, height=36, corner_radius=6,
+            placeholder_text="Tìm mã HP, tên học phần...",
+            font=("Segoe UI", 13),
+            fg_color="#F7F7F8", border_color=THEME["border"],
+            text_color=THEME["text_primary"],
+        )
+        self.search_entry.pack(side="left", padx=(0, 12))
+        self.search_entry.bind("<KeyRelease>", lambda _e: self._on_filter_change())
+
+        ctk.CTkLabel(
+            left, text="Ngành:",
+            font=("Segoe UI", 12, "bold"), text_color=THEME["text_secondary"],
+        ).pack(side="left", padx=(0, 6))
+
+        self.major_menu = ctk.CTkOptionMenu(
+            left,
+            values=["Tất cả ngành"] + MAJORS,
+            width=210, height=32, corner_radius=6,
+            fg_color=THEME["primary"], button_color=THEME["primary"],
+            button_hover_color="#6D0000", text_color="#FFFFFF",
+            font=("Segoe UI", 12, "bold"),
             dropdown_fg_color=THEME["surface"],
             dropdown_text_color=THEME["text_primary"],
-            command=on_change,
+            dropdown_hover_color="#F7E8E8",
+            command=self._on_major_change,
         )
-        menu.set(current)
-        return menu
+        self.major_menu.set(self.selected_major)
+        self.major_menu.pack(side="left")
 
-    def build_filters(self, toolbar):
-        self.search_entry.configure(width=190)
+        ctk.CTkButton(
+            toolbar, text="+ Thêm môn học", width=136, height=36, corner_radius=6,
+            fg_color=THEME["primary"], hover_color="#6D0000",
+            text_color="#FFFFFF", font=("Segoe UI", 13, "bold"),
+            command=lambda: self._open_form(None),
+        ).pack(side="right", padx=14, pady=10)
 
-        self.year_menu = self._make_filter_menu(
-            toolbar, ACADEMIC_YEARS, 118, self.selected_year, self._on_year_change
+        # Table card
+        self.table_card = ctk.CTkFrame(
+            self, fg_color=THEME["surface"],
+            border_width=1, border_color=THEME["border"], corner_radius=12,
         )
-        self.year_menu.pack(side="left", padx=(0, 8), pady=12)
+        self.table_card.pack(fill="both", expand=True)
 
-        self.term_menu = self._make_filter_menu(
-            toolbar, list(TERM_MAP.keys()), 152, self.selected_term, self._on_term_change
+        self.table_scroll = ctk.CTkScrollableFrame(self.table_card, fg_color="transparent")
+        self.table_scroll.pack(fill="both", expand=True, padx=2, pady=2)
+
+        # Toast bar
+        self.toast_label = ctk.CTkLabel(
+            self, text="", height=34, corner_radius=8,
+            font=("Segoe UI", 12, "bold"), anchor="w", padx=14,
         )
-        self.term_menu.pack(side="left", padx=(0, 10), pady=12)
 
-        ctk.CTkLabel(
-            toolbar,
-            text="Ngành:",
-            font=("Segoe UI", 12, "bold"),
-            text_color=THEME["text_secondary"],
-        ).pack(side="left", padx=(0, 6), pady=12)
-
-        self.major_menu = self._make_filter_menu(
-            toolbar, ["Tất cả ngành", *MAJORS], 190, self.selected_major, self._on_major_change
+        # Pagination
+        self.pager = ctk.CTkFrame(
+            self, fg_color=THEME["surface"],
+            border_width=1, border_color=THEME["border"], corner_radius=12,
         )
-        self.major_menu.pack(side="left", pady=12)
+        self.pager.pack(fill="x", pady=(12, 0))
 
-    def _on_year_change(self, value):
-        self.selected_year = value
+        self.total_label = ctk.CTkLabel(
+            self.pager, text="Tổng cộng: 0 môn học",
+            font=("Segoe UI", 12), text_color=THEME["text_secondary"],
+        )
+        self.total_label.pack(side="left", padx=16, pady=10)
+
+        nav = ctk.CTkFrame(self.pager, fg_color="transparent")
+        nav.pack(side="right", padx=14, pady=8)
+
+        self.prev_btn = ctk.CTkButton(
+            nav, text="‹ Trước", width=78, height=32, corner_radius=6,
+            fg_color="#FFFFFF", hover_color="#F7E8E8",
+            border_width=1, border_color=THEME["primary"],
+            text_color=THEME["primary"], font=("Segoe UI", 12, "bold"),
+            command=self._prev_page,
+        )
+        self.prev_btn.pack(side="left")
+
+        self.page_label = ctk.CTkLabel(
+            nav, text="Trang 1 / 1",
+            font=("Consolas", 12, "bold"), text_color=THEME["text_primary"],
+            width=104,
+        )
+        self.page_label.pack(side="left", padx=6)
+
+        self.next_btn = ctk.CTkButton(
+            nav, text="Sau ›", width=78, height=32, corner_radius=6,
+            fg_color="#FFFFFF", hover_color="#F7E8E8",
+            border_width=1, border_color=THEME["primary"],
+            text_color=THEME["primary"], font=("Segoe UI", 12, "bold"),
+            command=self._next_page,
+        )
+        self.next_btn.pack(side="left")
+
+    def reload(self):
+        try:
+            self.all_rows = _fetch_all_courses()
+        except Exception as exc:
+            print("[LỖI COURSES]", exc)
+            self.all_rows = []
+            self._show_toast(f"Không tải được danh mục môn học: {exc}", is_error=True)
+        self._render_table()
+
+    def _filtered_rows(self) -> list[dict]:
+        q = self.search_var.get().strip().lower()
+        out = []
+        for row in self.all_rows:
+            if self.selected_major != "Tất cả ngành" and self.selected_major not in _get_majors(row):
+                continue
+            if q:
+                hay = f"{row.get('subject_code', '')} {row.get('subject_name', '')}".lower()
+                if q not in hay:
+                    continue
+            out.append(row)
+        return out
+
+    def _render_table(self):
+        for w in self.table_scroll.winfo_children():
+            w.destroy()
+
+        filtered = self._filtered_rows()
+        total = len(filtered)
+        total_pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+        self.page = min(max(1, self.page), total_pages)
+        start = (self.page - 1) * PAGE_SIZE
+        page_rows = filtered[start : start + PAGE_SIZE]
+
+        self.total_label.configure(text=f"Tổng cộng: {total} môn học")
+        self.page_label.configure(text=f"Trang {self.page} / {total_pages}")
+        self.prev_btn.configure(state="normal" if self.page > 1 else "disabled")
+        self.next_btn.configure(state="normal" if self.page < total_pages else "disabled")
+
+        weights = [1, 2, 6, 2, 2, 2]
+        for col_i, weight in enumerate(weights):
+            self.table_scroll.grid_columnconfigure(col_i, weight=weight)
+
+        # Header
+        headers = [
+            ("STT", "center"),
+            ("MÃ HP", "w"),
+            ("TÊN HỌC PHẦN", "w"),
+            ("SỐ TÍN CHỈ", "e"),
+            ("SỐ TIẾT", "e"),
+            ("THAO TÁC", "e"),
+        ]
+        hdr_bg = "#F7F7F8"
+        for col_i, (label, anchor) in enumerate(headers):
+            cell = tk.Frame(self.table_scroll, bg=hdr_bg)
+            cell.grid(row=0, column=col_i, sticky="ew")
+            ctk.CTkLabel(
+                cell, text=label,
+                font=("Segoe UI", 10, "bold"),
+                text_color=THEME["text_secondary"],
+                anchor=anchor,
+            ).pack(fill="x", padx=12, pady=10)
+
+        tk.Frame(self.table_scroll, height=1, bg=THEME["border"]).grid(
+            row=1, column=0, columnspan=6, sticky="ew"
+        )
+
+        if not page_rows:
+            ctk.CTkLabel(
+                self.table_scroll,
+                text="Không tìm thấy học phần phù hợp.",
+                font=("Segoe UI", 13), text_color=THEME["text_secondary"],
+            ).grid(row=2, column=0, columnspan=6, pady=40)
+            return
+
+        grid_row = 2
+        for idx, row in enumerate(page_rows):
+            bg = "#FAFAFB" if idx % 2 == 1 else "#FFFFFF"
+            vals = [
+                (str(start + idx + 1), "center", ("Consolas", 12), THEME["text_secondary"]),
+                (str(row.get("subject_code", "")), "w", ("Consolas", 12, "bold"), THEME["primary"]),
+                (str(row.get("subject_name", "")), "w", ("Segoe UI", 13), THEME["text_primary"]),
+                (str(row.get("credits", "")), "e", ("Consolas", 12), THEME["text_primary"]),
+                (str(row.get("total_periods", "")), "e", ("Consolas", 12, "bold"), THEME["text_primary"]),
+            ]
+            for col_i, (txt, anchor, fnt, color) in enumerate(vals):
+                cell = tk.Frame(self.table_scroll, bg=bg)
+                cell.grid(row=grid_row, column=col_i, sticky="nsew")
+                ctk.CTkLabel(
+                    cell, text=txt, font=fnt, text_color=color, anchor=anchor,
+                ).pack(fill="x", padx=12, pady=12)
+
+            action_cell = tk.Frame(self.table_scroll, bg=bg)
+            action_cell.grid(row=grid_row, column=5, sticky="nsew")
+            btn_wrap = tk.Frame(action_cell, bg=bg)
+            btn_wrap.pack(side="right", padx=12, pady=8)
+
+            ctk.CTkButton(
+                btn_wrap, text="", image=self._edit_icon,
+                width=32, height=32, corner_radius=6,
+                fg_color="transparent", hover_color=THEME["primary_light"],
+                command=lambda r=row: self._open_form(r),
+            ).pack(side="left", padx=(0, 4))
+            ctk.CTkButton(
+                btn_wrap, text="", image=self._delete_icon,
+                width=32, height=32, corner_radius=6,
+                fg_color="transparent", hover_color=THEME["error_bg"],
+                command=lambda r=row: self._confirm_delete(r),
+            ).pack(side="left")
+
+            grid_row += 1
+            if idx < len(page_rows) - 1:
+                tk.Frame(self.table_scroll, height=1, bg=THEME["divider"]).grid(
+                    row=grid_row, column=0, columnspan=6, sticky="ew"
+                )
+                grid_row += 1
+
+    def _on_major_change(self, val: str):
+        self.selected_major = val
         self.page = 1
-        self.render()
+        self._render_table()
 
-    def _on_term_change(self, value):
-        self.selected_term = value
+    def _on_filter_change(self):
         self.page = 1
-        self.render()
+        self._render_table()
 
-    def _on_major_change(self, value):
-        self.selected_major = value
-        self.page = 1
-        self.render()
+    def _prev_page(self):
+        if self.page > 1:
+            self.page -= 1
+            self._render_table()
 
-    def _semester_matches(self, sem: str) -> bool:
-        sem_up = (sem or "").upper()
-        if self.selected_year != "Tất cả năm" and self.selected_year not in sem_up:
-            return False
-        term_code = TERM_MAP.get(self.selected_term, "")
-        if term_code and term_code not in sem_up:
-            return False
-        return True
+    def _next_page(self):
+        self.page += 1
+        self._render_table()
 
-    def matches_filter(self, row):
-        if self.selected_major != "Tất cả ngành" and self.selected_major not in _get_majors(row):
-            return False
-        if self.selected_year == "Tất cả năm" and self.selected_term == "Tất cả kỳ":
-            return True
-        sems = set(self._course_semesters.get(row["subject_code"], set()))
-        for key in ("semester", "recommended_semester"):
-            if row.get(key):
-                sems.add(str(row[key]).strip())
-        return any(self._semester_matches(s) for s in sems)
+    def _open_form(self, row: dict | None):
+        default_major = DEFAULT_MAJOR if self.selected_major == "Tất cả ngành" else self.selected_major
+        existing_codes = [str(r.get("subject_code", "")) for r in self.all_rows]
+        CourseFormDialog(self, row, default_major, existing_codes, self._save_course)
 
-    def save(self, data, is_new):
-        data = dict(data)
-        if not data.get("majors"):
-            raise ValueError("Vui lòng chọn ít nhất 1 ngành học.")
-        year = str(data.pop("academic_year", "")).strip()
-        term_label = str(data.pop("term_label", "")).strip()
-        term_code = TERM_MAP.get(term_label, "")
-        if year and term_code:
-            data["recommended_semester"] = f"{term_code} {year}"
-        data["classroom"] = data.get("classroom", "").strip().upper()
-        data["teacher_code"] = data.get("teacher_code", "").strip().upper()
-        repo.save_course(data, is_new)
+    def _save_course(self, payload: dict, is_new: bool):
+        try:
+            col = _get_subjects_col(_get_db())
+            if is_new:
+                col.insert_one(payload)
+                self._show_toast("Đã thêm môn học thành công.")
+            else:
+                col.update_one(
+                    {"subject_code": payload["subject_code"]},
+                    {"$set": payload},
+                )
+                self._show_toast("Đã cập nhật môn học thành công.")
+            self.reload()
+        except Exception as exc:
+            self._show_toast(f"Lỗi lưu môn học: {exc}", is_error=True)
 
-    def delete(self, row):
-        repo.delete_course(row["subject_code"])
+    def _confirm_delete(self, row: dict):
+        ConfirmDeleteDialog(self, row, lambda: self._delete_course(row["subject_code"]))
 
-    def delete_message(self, row):
-        return f"Xóa môn {row['subject_code']} - {row.get('subject_name', '')}?"
+    def _delete_course(self, subject_code: str):
+        try:
+            ref_count = sum(1 for sc in repo.list_scores() if sc.get("subject_code") == subject_code)
+            if ref_count > 0:
+                self._show_toast(
+                    f"Môn {subject_code} đang có {ref_count} bản ghi điểm, không thể xóa.",
+                    is_error=True,
+                )
+                return
+            col = _get_subjects_col(_get_db())
+            col.delete_one({"subject_code": subject_code})
+            self._show_toast("Đã xóa môn học.")
+            self.reload()
+        except Exception as exc:
+            self._show_toast(f"Lỗi xóa môn học: {exc}", is_error=True)
+
+    def _show_toast(self, text: str, is_error: bool = False):
+        if self._toast_after:
+            self.after_cancel(self._toast_after)
+        self.toast_label.configure(
+            text=text,
+            fg_color="#FEF2F2" if is_error else "#F0FDF4",
+            text_color="#C62828" if is_error else "#166534",
+        )
+        self.toast_label.pack(fill="x", pady=(10, 0), before=self.pager)
+        self._toast_after = self.after(3200, self.toast_label.pack_forget)
