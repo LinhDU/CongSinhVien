@@ -2,6 +2,7 @@ from repositories import admin_repo as repo
 from .crud_page import CrudPage
 from .components import THEME
 import customtkinter as ctk
+import tkinter as tk
 
 from .components import THEME, make_badge, make_button
 
@@ -88,6 +89,9 @@ class CoursesPage(CrudPage):
                 "student_code": sv_code,
                 "full_name": sc.get("full_name") or "-",
                 "cohort": cohorts.get(sv_code, "-"),
+                "midterm_score": sc.get("midterm_score"),
+                "final_score": sc.get("final_score"),
+                "total_score": sc.get("total_score"),
             }
 
         # Thanh tiêu đề trên cùng
@@ -142,6 +146,7 @@ class CoursesPage(CrudPage):
             ("MÃ SINH VIÊN", 2, "w"),
             ("HỌ VÀ TÊN", 5, "w"),
             ("KHÓA", 2, "w"),
+            ("", 1, "center"),
         ]
         for sec_code in sorted(sections.keys()):
             students = sorted(sections[sec_code].values(), key=lambda x: x["student_code"])
@@ -160,7 +165,7 @@ class CoursesPage(CrudPage):
                 sec_bar,
                 text=f"Lớp {sec_code}",
                 font=("Consolas", 14, "bold"),
-                text_color=THEME["primary"],
+                text_color=THEME["text_primary"],
             ).pack(side="left", padx=(0, 10))
             make_badge(sec_bar, f"{len(students)} sinh viên").pack(side="left")
 
@@ -203,8 +208,88 @@ class CoursesPage(CrudPage):
                     font=("Segoe UI", 12), text_color=THEME["text_secondary"], anchor="w",
                 ).grid(row=0, column=3, padx=14, pady=10, sticky="ew")
 
-                if idx < len(students):
-                    ctk.CTkFrame(card, height=1, fg_color=THEME["divider"]).pack(fill="x")
+                detail = ctk.CTkFrame(card, fg_color=THEME["row_alt"], corner_radius=0)
+
+                # Khung viền ngoài 1px sắc nét bằng tk.Frame
+                table_wrap = tk.Frame(detail, bg="#D4D4D8")
+                table_wrap.pack(fill="x", padx=(36, 20), pady=12)
+
+                sub_cols = [
+                    ("STT", 1, "center"),
+                    ("Tên thành phần", 4, "w"),
+                    ("Trọng số", 2, "center"),
+                    ("Điểm lần 1", 2, "center"),
+                    ("Điểm lần 2", 2, "center"),
+                    ("Điểm lần 3", 2, "center"),
+                ]
+
+                # Hàng tiêu đề đỏ + vạch kẻ dọc mảnh màu #A83232
+                hdr_sub = tk.Frame(table_wrap, bg="#A83232")
+                hdr_sub.pack(fill="x", padx=1, pady=(1, 0))
+                for ci, (t, w, al) in enumerate(sub_cols):
+                    hdr_sub.grid_columnconfigure(ci, weight=w, uniform=f"sub_{sec_code}_{idx}")
+                    cell = tk.Frame(hdr_sub, bg=THEME["primary"], height=36)
+                    cell.grid(row=0, column=ci, sticky="ew", padx=(1 if ci else 0, 0))
+                    cell.pack_propagate(False)
+                    tk.Label(
+                        cell, text=t,
+                        bg=THEME["primary"], fg="#FFFFFF",
+                        font=("Segoe UI", 10, "bold"),
+                        anchor=al,
+                    ).pack(fill="both", expand=True, padx=14 if al == "w" else 6)
+
+                # Các hàng dữ liệu + kẻ ngang/dọc 1px màu #D4D4D8
+                body_sub = tk.Frame(table_wrap, bg="#D4D4D8")
+                body_sub.pack(fill="x", padx=1, pady=(0, 1))
+                def _fmt(v):
+                    return "" if v in (None, "") else str(v)
+
+                sub_rows = [
+                    ("1", "Điểm quá trình", "60%", _fmt(sv.get("midterm_score")), "", ""),
+                    ("2", "Cuối kỳ", "40%", _fmt(sv.get("final_score")), "", ""),
+                    ("3", "Tổng kết", "", _fmt(sv.get("total_score")), "", ""),
+                ]
+                for ci, (_, w, _) in enumerate(sub_cols):
+                    body_sub.grid_columnconfigure(ci, weight=w, uniform=f"sub_{sec_code}_{idx}")
+                for ri, vals in enumerate(sub_rows):
+                    for ci, (_, _, al) in enumerate(sub_cols):
+                        cell = tk.Frame(body_sub, bg=THEME["surface"], height=34)
+                        cell.grid(
+                            row=ri, column=ci, sticky="ew",
+                            padx=(1 if ci else 0, 0), pady=(1, 0),
+                        )
+                        cell.pack_propagate(False)
+                        tk.Label(
+                            cell, text=vals[ci],
+                            bg=THEME["surface"],
+                            fg=THEME["primary"] if (ri == 2 and ci == 3) else THEME["text_primary"],
+                            font=("Segoe UI", 10, "bold" if ri == 2 and ci in (1, 3) else "normal"),
+                            anchor=al,
+                        ).pack(fill="both", expand=True, padx=14 if al == "w" else 6)
+
+                def _make_toggle(btn_ref, box_ref, sep_ref):
+                    state = {"open": False}
+                    def _toggle():
+                        state["open"] = not state["open"]
+                        if state["open"]:
+                            box_ref.pack(fill="x", padx=2, before=sep_ref)
+                            btn_ref.configure(text="▲", text_color=THEME["primary"])
+                        else:
+                            box_ref.pack_forget()
+                            btn_ref.configure(text="▼", text_color=THEME["text_secondary"])
+                    return _toggle
+
+                toggle_btn = ctk.CTkButton(
+                    row, text="▼", width=30, height=28,
+                    corner_radius=6,
+                    fg_color="transparent", hover_color=THEME["primary_light"],
+                    text_color=THEME["text_secondary"], font=("Segoe UI", 11),
+                )
+                toggle_btn.grid(row=0, column=4, padx=10, pady=8)
+
+                sep = ctk.CTkFrame(card, height=1, fg_color=THEME["divider"])
+                sep.pack(fill="x")
+                toggle_btn.configure(command=_make_toggle(toggle_btn, detail, sep))
 
     def _close_course_classes(self):
         if hasattr(self, "class_view") and self.class_view.winfo_exists():
@@ -214,10 +299,29 @@ class CoursesPage(CrudPage):
         self.table_card.pack(fill="both", expand=True)
 
     def fetch(self):
+        try:
+            if hasattr(repo, "list_teachers"):
+                teacher_docs = repo.list_teachers()
+            else:
+                from config.database import DB_NAME, get_connection
+                conn = get_connection()
+                if isinstance(conn, tuple):
+                    db = conn[-1]
+                elif hasattr(conn, "list_collection_names"):
+                    db = conn
+                else:
+                    db = conn[DB_NAME]
+                col = "teacher" if "teacher" in db.list_collection_names() else "teachers"
+                teacher_docs = list(db[col].find())
+        except Exception as err:
+            print("Lỗi đọc bảng teacher:", err)
+            teacher_docs = []
+
         teachers = {
-            u["username"]: u.get("full_name", "")
-            for u in repo.list_users()
-            if u.get("role") == "teacher"
+            str(t.get("teacher_code") or t.get("username") or "").strip().upper(): (
+                t.get("full_name") or t.get("name") or ""
+            )
+            for t in teacher_docs
         }
         self._course_semesters = {}
         for sc in repo.list_scores():
