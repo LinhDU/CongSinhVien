@@ -3,8 +3,9 @@ import customtkinter as ctk
 from config.database import DB_NAME, get_connection
 from repositories import admin_repo as repo
 from ui.admin.courses_page import _fetch_all_courses, _get_db
-from .components import THEME
+from .components import FormDialog, THEME
 from tkinter import messagebox
+from pymongo.errors import PyMongoError
 
 ACADEMIC_YEARS = ["Tất cả năm", "2026-2027", "2025-2026", "2024-2025"]
 TERM_MAP = {
@@ -65,7 +66,7 @@ class AddClassDialog(ctk.CTkToplevel):
         self.on_save = on_save
 
         self.title("Thêm lớp học")
-        self.geometry("450x460")
+        self.geometry("450x610")
         self.resizable(False, False)
         self.configure(fg_color=THEME["surface"])
         self.transient(parent.winfo_toplevel())
@@ -130,6 +131,50 @@ class AddClassDialog(ctk.CTkToplevel):
         )
         self.room_entry.pack(fill="x", pady=(4, 10))
 
+        # Thứ học
+        ctk.CTkLabel(
+            body,
+            text="Thứ học",
+            font=("Segoe UI", 12, "bold"),
+            text_color=THEME["text_primary"],
+        ).pack(anchor="w")
+        self.day_menu = ctk.CTkOptionMenu(
+            body,
+            values=["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ nhật", "-"],
+            height=36,
+            corner_radius=6,
+            fg_color="#F7F7F8",
+            button_color="#E5E7EB",
+            button_hover_color="#D1D5DB",
+            text_color=THEME["text_primary"],
+            dropdown_fg_color=THEME["surface"],
+            dropdown_text_color=THEME["text_primary"],
+        )
+        self.day_menu.set("-")
+        self.day_menu.pack(fill="x", pady=(4, 10))
+
+        # Giờ học
+        ctk.CTkLabel(
+            body,
+            text="Giờ học",
+            font=("Segoe UI", 12, "bold"),
+            text_color=THEME["text_primary"],
+        ).pack(anchor="w")
+        self.time_menu = ctk.CTkOptionMenu(
+            body,
+            values=["1-3", "4-6", "7-9", "10-12", "-"],
+            height=36,
+            corner_radius=6,
+            fg_color="#F7F7F8",
+            button_color="#E5E7EB",
+            button_hover_color="#D1D5DB",
+            text_color=THEME["text_primary"],
+            dropdown_fg_color=THEME["surface"],
+            dropdown_text_color=THEME["text_primary"],
+        )
+        self.time_menu.set("-")
+        self.time_menu.pack(fill="x", pady=(4, 10))
+
         # Giảng viên (nhập mã GV -> tự hiện tên)
         ctk.CTkLabel(body, text="Giảng viên (mã GV)", font=("Segoe UI", 12, "bold"), text_color=THEME["text_primary"]).pack(anchor="w")
         self.teacher_entry = ctk.CTkEntry(
@@ -165,6 +210,9 @@ class AddClassDialog(ctk.CTkToplevel):
     def _submit(self):
         section_code = self.section_entry.get().strip().upper()
         classroom = self.room_entry.get().strip().upper() or "-"
+        day = self.day_menu.get().strip()
+        time_range = self.time_menu.get().strip()
+        schedule = f"{day} ({time_range})" if day != "-" and time_range != "-" else "-"
         teacher_code = self.teacher_entry.get().strip().upper()
 
         if not section_code:
@@ -175,10 +223,17 @@ class AddClassDialog(ctk.CTkToplevel):
             return self._show_error(f"Không tìm thấy giảng viên với mã {teacher_code}.")
 
         self.on_save({
-            "subject_code": self.subject_code,
+            "class_id": section_code,
+            "class_code": section_code,
             "section_code": section_code,
+            "subject_code": self.subject_code,
+            "class_name": section_code,
+            "semester": "HK1 2026-2027",
+            "schedule": schedule,
             "classroom": classroom,
+            "room": classroom,
             "teacher_code": teacher_code,
+            "student_codes": [],
         })
         self.destroy()
 
@@ -455,55 +510,52 @@ class ClassesPage(ctk.CTkFrame):
     # ---------- GOM DỮ LIỆU LỚP HỌC PHẦN ----------
     def _collect_sections(self, course_row: dict) -> dict[str, dict]:
         subject_code = course_row["subject_code"]
-        cohorts = {
-            s["student_code"]: s.get("cohort") or "-"
-            for s in repo.list_students()
-        }
-
-        sections: dict[str, dict] = {}
+        students_map = {s["student_code"]: s for s in repo.list_students()}
+        score_map = {}
         for sc in self.all_scores:
             if sc.get("subject_code") != subject_code:
                 continue
-            if not self._semester_matches(str(sc.get("semester", ""))):
-                continue
-            sec_code = str(sc.get("section_code") or f"{subject_code}01").strip().upper()
-            info = sections.setdefault(
-                sec_code,
-                {
-                    "section_code": sec_code,
-                    "classroom": str(course_row.get("classroom") or "-"),
-                    "teacher_code": str(course_row.get("teacher_code") or ""),
-                    "students": {},
-                },
-            )
-            sv_code = sc["student_code"]
-            info["students"][sv_code] = {
-                "student_code": sv_code,
-                "full_name": sc.get("full_name") or "-",
-                "cohort": cohorts.get(sv_code, "-"),
-                "midterm_score": sc.get("midterm_score"),
-                "final_score": sc.get("final_score"),
-                "total_score": sc.get("total_score"),
-            }
+            score_map[(sc["student_code"], str(sc.get("semester") or ""))] = sc
 
-        # Bổ sung lớp được thêm từ nút "+ Thêm lớp" (collection class_sections)
-        try:
-            for cls in _get_db()["class_sections"].find({"subject_code": subject_code}, {"_id": 0}):
-                sec_code = str(cls.get("section_code") or "").strip().upper()
-                if not sec_code:
+        sections: dict[str, dict] = {}
+        for cls in _get_db()["class_sections"].find({"subject_code": subject_code}, {"_id": 0}):
+            semester = str(cls.get("semester") or "HK1 2026-2027").strip()
+            if not self._semester_matches(semester):
+                continue
+            sec_code = str(
+                cls.get("section_code") or cls.get("class_code") or cls.get("class_id") or ""
+            ).strip().upper()
+            if not sec_code:
+                continue
+
+            info = {
+                "section_code": sec_code,
+                "classroom": str(
+                    cls.get("room") or cls.get("classroom") or course_row.get("classroom") or "-"
+                ),
+                "teacher_code": str(
+                    cls.get("teacher_code")
+                    or cls.get("teacherCode")
+                    or course_row.get("teacher_code")
+                    or ""
+                ),
+                "students": {},
+            }
+            for sv_code in cls.get("student_codes") or cls.get("studentCodes") or []:
+                sv_code = str(sv_code).strip().upper()
+                if not sv_code:
                     continue
-                if sec_code in sections:
-                    sections[sec_code]["classroom"] = cls.get("classroom") or sections[sec_code]["classroom"]
-                    sections[sec_code]["teacher_code"] = cls.get("teacher_code") or sections[sec_code]["teacher_code"]
-                else:
-                    sections[sec_code] = {
-                        "section_code": sec_code,
-                        "classroom": cls.get("classroom") or "-",
-                        "teacher_code": cls.get("teacher_code") or "",
-                        "students": {},
-                    }
-        except Exception:
-            pass
+                student = students_map.get(sv_code, {})
+                score = score_map.get((sv_code, semester), {})
+                info["students"][sv_code] = {
+                    "student_code": sv_code,
+                    "full_name": student.get("full_name") or score.get("full_name") or "-",
+                    "cohort": student.get("cohort") or "-",
+                    "midterm_score": score.get("midterm_score"),
+                    "final_score": score.get("final_score"),
+                    "total_score": score.get("total_score"),
+                }
+            sections[sec_code] = info
 
         return sections
 
@@ -633,8 +685,9 @@ class ClassesPage(ctk.CTkFrame):
     def _save_new_class(self, course_row: dict, payload: dict):
         try:
             _get_db()["class_sections"].insert_one(payload)
-        except Exception:
-            pass
+        except PyMongoError as error:
+            messagebox.showerror("Lỗi cơ sở dữ liệu", str(error), parent=self)
+            return
         self._render_sections_list(course_row)
 
     # ---------- MÀN 3: DANH SÁCH SINH VIÊN TRONG LỚP ----------
@@ -664,6 +717,19 @@ class ClassesPage(ctk.CTkFrame):
             text_color=THEME["text_primary"],
         ).pack(side="left")
 
+        ctk.CTkButton(
+            top,
+            text="+ Thêm sinh viên",
+            width=150,
+            height=36,
+            corner_radius=6,
+            fg_color=THEME["primary"],
+            hover_color=THEME["primary_hover"],
+            text_color="#FFFFFF",
+            font=("Segoe UI", 13, "bold"),
+            command=lambda: self._open_add_student(course_row, sec_info),
+        ).pack(side="right", padx=(0, 14), pady=10)
+
         card = ctk.CTkFrame(
             self.content, fg_color=THEME["surface"],
             border_width=1, border_color=THEME["border"], corner_radius=12,
@@ -674,6 +740,48 @@ class ClassesPage(ctk.CTkFrame):
         self.students_scroll.pack(fill="both", expand=True, padx=2, pady=2)
 
         self._fill_students_table(sec_info)
+
+    def _open_add_student(self, course_row: dict, sec_info: dict):
+        options = [
+            f"{s['student_code']} - {s.get('full_name', '')}"
+            for s in repo.list_students()
+        ]
+        if not options:
+            messagebox.showwarning("Thông báo", "Chưa có sinh viên để thêm.")
+            return
+        FormDialog(
+            self,
+            "Thêm sinh viên vào lớp",
+            [{"key": "student_code", "label": "Sinh viên *", "options": options}],
+            {},
+            lambda data: self._save_section_student(course_row, sec_info, data),
+        )
+
+    def _save_section_student(self, course_row: dict, sec_info: dict, data: dict):
+        code = str(data.get("student_code") or "").strip().upper()
+        if not code:
+            raise ValueError("Vui lòng chọn sinh viên.")
+
+        section_code = sec_info["section_code"]
+        result = _get_db()["class_sections"].update_one(
+            {
+                "subject_code": course_row["subject_code"],
+                "$or": [
+                    {"section_code": section_code},
+                    {"class_code": section_code},
+                    {"class_id": section_code},
+                ],
+            },
+            {"$addToSet": {"student_codes": code}},
+        )
+        if result.matched_count == 0:
+            raise ValueError(f"Không tìm thấy lớp {section_code}.")
+
+        sections = self._collect_sections(course_row)
+        updated = sections.get(section_code)
+        if updated is None:
+            raise ValueError(f"Không thể tải lại lớp {section_code}.")
+        self._render_section_students(course_row, updated)
 
     def _fill_students_table(self, sec_info: dict):
         for w in self.students_scroll.winfo_children():

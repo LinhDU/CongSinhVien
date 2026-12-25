@@ -13,6 +13,7 @@ class App(ctk.CTk):
         super().__init__()
         self.title("Trường Đại học Thăng Long - Quản lý & Nhập điểm")
         self.geometry("1260x760")
+        self.after(0, lambda: self.state("zoomed"))
         self.current_view = None
         self.content_area = None
         self.show_login()

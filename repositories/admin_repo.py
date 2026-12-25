@@ -95,6 +95,12 @@ def save_course(data: dict, is_new: bool):
         db.courses.insert_one(data)
     else:
         db.courses.update_one({"subject_code": code}, {"$set": data})
+        metadata = {
+            "subject_name": data["subject_name"],
+            "credits": data["credits"],
+            "knowledge_block": data.get("knowledge_block", ""),
+        }
+        db.scores.update_many({"subject_code": code}, {"$set": metadata})
 
 
 def delete_course(subject_code: str):
@@ -130,9 +136,18 @@ def save_score(data: dict, is_new: bool):
     db = get_connection()
     _require(data, {"student_code": "sinh viên", "subject_code": "môn học", "semester": "học kỳ"})
     key = {k: data[k] for k in ("student_code", "subject_code", "semester")}
+    course = db.courses.find_one(
+        {"subject_code": key["subject_code"]},
+        {"_id": 0, "subject_name": 1, "credits": 1, "knowledge_block": 1},
+    )
+    if course is None:
+        raise ValueError(f"Không tìm thấy môn học {key['subject_code']}.")
     midterm = _parse_score(data.get("midterm_score", ""), "Điểm giữa kỳ")
     final = _parse_score(data.get("final_score", ""), "Điểm cuối kỳ")
     values = {
+        "subject_name": course.get("subject_name", key["subject_code"]),
+        "credits": course.get("credits", 3),
+        "knowledge_block": course.get("knowledge_block", ""),
         "midterm_score": midterm,
         "final_score": final,
         "total_score": round(midterm * MIDTERM_WEIGHT + final * FINAL_WEIGHT, 1),

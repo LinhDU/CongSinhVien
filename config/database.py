@@ -165,5 +165,36 @@ def init_temp_db():
         }},
         upsert=True,
     )
+        # 6. Khởi tạo lớp học phần mẫu cho giảng viên nếu chưa có
+    db.class_sections.create_index([("class_code", ASCENDING)], unique=True)
+    if db.class_sections.count_documents({}) == 0:
+        db.class_sections.insert_many([
+            {
+                "class_id": "CLS001",
+                "class_code": "CS30101",
+                "section_code": "CS30101",
+                "subject_code": "CS301",
+                "class_name": "TT3601",
+                "semester": "HK1 2026-2027",
+                "schedule": "Thứ 2 (1-3)",
+                "room": "A1-302",
+                "classroom": "A1-302",
+                "teacher_code": "GV001",
+                "student_codes": ["A47183", "A48701"],
+            },
+            {
+                "class_id": "CLS002",
+                "class_code": "DB20401",
+                "section_code": "DB20401",
+                "subject_code": "DB204",
+                "class_name": "TT3601",
+                "semester": "HK1 2026-2027",
+                "schedule": "Thứ 4 (4-6)",
+                "room": "A2-205",
+                "classroom": "A2-205",
+                "teacher_code": "GV001",
+                "student_codes": ["A47183", "A48701"],
+            },
+        ])
 
     print("✅ Đã đồng bộ dữ liệu MongoDB Atlas thành công!")

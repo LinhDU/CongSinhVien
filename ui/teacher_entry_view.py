@@ -15,7 +15,7 @@ except ImportError:
 
 
 def calc_total(midterm: float, final: float) -> float:
-    return round((midterm * 0.3 + final * 0.7), 2)
+    return round((midterm * 0.3 + final * 0.7), 1)
 
 
 def to_letter_grade(score10: float) -> tuple[str, float]:
@@ -64,22 +64,19 @@ class TeacherEntryView(ctk.CTkFrame):
         self.role = role
         self.teacher_code = teacher_code
 
-        # Điều hướng: None = Trang 1 (Danh sách lớp), dict = Trang 2 (Chi tiết lớp & Nhập điểm)
         self.selected_class = None
         self.active_tab = "datagrid"  # "datagrid" | "students"
 
-        # Cache dữ liệu
         self.course_map = {}
         self.all_classes = []
         self.class_students = []
         self.drafts = {}
         self.row_widgets = {}
 
-        # Bộ lọc
-        self.class_search_var = tk.StringVar()
         self.subject_filter_var = tk.StringVar(value="Tất cả môn học")
         self.semester_filter_var = tk.StringVar(value="Tất cả học kỳ")
-        self.student_search_var = tk.StringVar()
+        self.class_search_entry = None
+        self.student_search_entry = None
 
         self.container = ctk.CTkFrame(self, fg_color="transparent")
         self.container.pack(fill="both", expand=True, padx=24, pady=20)
@@ -87,7 +84,7 @@ class TeacherEntryView(ctk.CTkFrame):
         self._load_base_data()
         self.render_class_list()
 
- 
+    #Nối dữ liệu
     def _db(self):
         return get_connection()
 
@@ -105,20 +102,20 @@ class TeacherEntryView(ctk.CTkFrame):
 
     def _normalize_class(self, doc: dict) -> dict:
         return {
-            "class_id": _pick(doc, "class_id", "classId"),
-            "class_code": _pick(doc, "class_code", "classCode"),
+            "class_id": _pick(doc, "class_id", "classId", "section_code"),
+            "class_code": _pick(doc, "class_code", "classCode", "section_code"),
             "subject_code": _pick(doc, "subject_code", "subjectCode"),
-            "class_name": _pick(doc, "class_name", "className"),
-            "semester": _pick(doc, "semester"),
+            "class_name": _pick(doc, "class_name", "className", "section_code"),
+            "semester": _pick(doc, "semester", default="HK1 2026-2027"),
             "schedule": _pick(doc, "schedule", default="—"),
-            "room": _pick(doc, "room", default="—"),
+            "room": _pick(doc, "room", "classroom", default="—"),
             "teacher_code": _pick(doc, "teacher_code", "teacherCode"),
             "student_codes": list(_pick(doc, "student_codes", "studentCodes", default=[])),
         }
 
     def _get_class_grades_map(self, cls: dict) -> dict:
         db = self._db()
-        docs = list(db["grades"].find({
+        docs = list(db["scores"].find({
             "$and": [
                 {"$or": [{"subject_code": cls["subject_code"]}, {"subjectCode": cls["subject_code"]}]},
                 {"semester": cls["semester"]},
@@ -163,12 +160,12 @@ class TeacherEntryView(ctk.CTkFrame):
 
     def _save_batch_to_db(self, cls: dict, records: list):
         if self.role != "teacher":
-            raise PermissionError("Bạn không có quyền try cập chức năng này.")
+            raise PermissionError("Bạn không có quyền truy cập chức năng này.")
         db = self._db()
         course = self.course_map.get(cls["subject_code"], {})
         for rec in records:
             total = calc_total(rec["midterm"], rec["final"])
-            db["grades"].update_one(
+            db["scores"].update_one(
                 {
                     "student_code": rec["student_code"],
                     "subject_code": cls["subject_code"],
@@ -196,7 +193,8 @@ class TeacherEntryView(ctk.CTkFrame):
         for w in self.container.winfo_children():
             w.destroy()
 
-   #Danh sach giang day
+    # TRANG 1: DANH SÁCH LỚP GIẢNG DẠY
+
     def render_class_list(self):
         self._clear_container()
         self.selected_class = None
@@ -210,15 +208,8 @@ class TeacherEntryView(ctk.CTkFrame):
         ).pack(anchor="w")
         ctk.CTkFrame(
             self.container, width=44, height=3, fg_color=COLORS["primary"], corner_radius=0
-        ).pack(anchor="w", pady=(4, 6))
-        ctk.CTkLabel(
-            self.container,
-            text="Chọn một lớp học phần để xem danh sách sinh viên và nhập điểm. Việc mở lớp mới do Quản trị viên thực hiện.",
-            font=("Segoe UI", 12),
-            text_color=COLORS["text_secondary"],
-        ).pack(anchor="w", pady=(0, 14))
+        ).pack(anchor="w", pady=(4, 12))
 
-        # Thanh tìm kiếm & bộ lọc
         toolbar = ctk.CTkFrame(
             self.container,
             fg_color=COLORS["surface"],
@@ -228,7 +219,6 @@ class TeacherEntryView(ctk.CTkFrame):
         )
         toolbar.pack(fill="x", pady=(0, 14))
 
-        # KHÔNG dùng textvariable để placeholder_text hiển thị bình thường
         self.class_search_entry = ctk.CTkEntry(
             toolbar,
             placeholder_text="Tìm mã lớp, tên môn học, phòng học...",
@@ -260,8 +250,8 @@ class TeacherEntryView(ctk.CTkFrame):
             state="readonly",
             fg_color=COLORS["background"],
             border_color=COLORS["border"],
-            button_color=COLORS["primary"],
-            button_hover_color=COLORS["primary_hover"],
+            button_color=COLORS["primary_light"],
+            button_hover_color=COLORS["border"],
             command=lambda _v: self._populate_class_table(table_scroll),
         ).pack(side="right", padx=(6, 14), pady=12)
         ctk.CTkLabel(
@@ -278,8 +268,8 @@ class TeacherEntryView(ctk.CTkFrame):
             state="readonly",
             fg_color=COLORS["background"],
             border_color=COLORS["border"],
-            button_color=COLORS["primary"],
-            button_hover_color=COLORS["primary_hover"],
+            button_color=COLORS["primary_light"],
+            button_hover_color=COLORS["border"],
             command=lambda _v: self._populate_class_table(table_scroll),
         ).pack(side="right", padx=(6, 14), pady=12)
         ctk.CTkLabel(
@@ -295,97 +285,6 @@ class TeacherEntryView(ctk.CTkFrame):
         )
         table_scroll.pack(fill="both", expand=True)
         self._populate_class_table(table_scroll)
-        self._clear_container()
-        self.selected_class = None
-        self._load_base_data()
-
-        ctk.CTkLabel(
-            self.container,
-            text="DANH SÁCH LỚP HỌC GIẢNG DẠY",
-            font=("Segoe UI", 18, "bold"),
-            text_color=COLORS["text_primary"],
-        ).pack(anchor="w")
-        ctk.CTkFrame(
-            self.container, width=44, height=3, fg_color=COLORS["primary"], corner_radius=0
-        ).pack(anchor="w", pady=(4, 6))
-        
-        # Thanh tìm kiếm & bộ lọc
-        toolbar = ctk.CTkFrame(
-            self.container,
-            fg_color=COLORS["surface"],
-            border_width=1,
-            border_color=COLORS["border"],
-            corner_radius=10,
-        )
-        toolbar.pack(fill="x", pady=(0, 14))
-
-        search_entry = ctk.CTkEntry(
-            toolbar,
-            textvariable=self.class_search_var,
-            placeholder_text="Tìm mã lớp, tên môn học, phòng học...",
-            width=280,
-            height=34,
-            fg_color=COLORS["background"],
-            border_color=COLORS["border"],
-        )
-        search_entry.pack(side="left", padx=(14, 8), pady=12)
-        search_entry.bind("<Return>", lambda _e: self._populate_class_table(table_scroll))
-
-        ctk.CTkButton(
-            toolbar,
-            text="Tìm",
-            width=68,
-            height=34,
-            fg_color=COLORS["primary"],
-            hover_color=COLORS["primary_hover"],
-            command=lambda: self._populate_class_table(table_scroll),
-        ).pack(side="left", pady=12)
-
-        subject_opts = ["Tất cả môn học"] + sorted(self.course_map.keys())
-        ctk.CTkComboBox(
-            toolbar,
-            variable=self.subject_filter_var,
-            values=subject_opts,
-            width=165,
-            height=34,
-            state="readonly",
-            fg_color=COLORS["background"],
-            border_color=COLORS["border"],
-            button_color=COLORS["primary"],
-            button_hover_color=COLORS["primary_hover"],
-            command=lambda _v: self._populate_class_table(table_scroll),
-        ).pack(side="right", padx=(6, 14), pady=12)
-        ctk.CTkLabel(
-            toolbar, text="Môn học:", text_color=COLORS["text_secondary"], font=("Segoe UI", 12, "bold")
-        ).pack(side="right")
-
-        semesters = sorted({c["semester"] for c in self.all_classes if c["semester"]}, reverse=True)
-        ctk.CTkComboBox(
-            toolbar,
-            variable=self.semester_filter_var,
-            values=["Tất cả học kỳ"] + semesters,
-            width=160,
-            height=34,
-            state="readonly",
-            fg_color=COLORS["background"],
-            border_color=COLORS["border"],
-            button_color=COLORS["primary"],
-            button_hover_color=COLORS["primary_hover"],
-            command=lambda _v: self._populate_class_table(table_scroll),
-        ).pack(side="right", padx=(6, 14), pady=12)
-        ctk.CTkLabel(
-            toolbar, text="Học kỳ:", text_color=COLORS["text_secondary"], font=("Segoe UI", 12, "bold")
-        ).pack(side="right")
-
-        table_scroll = ctk.CTkScrollableFrame(
-            self.container,
-            fg_color=COLORS["surface"],
-            border_width=1,
-            border_color=COLORS["border"],
-            corner_radius=10,
-        )
-        table_scroll.pack(fill="both", expand=True)
-        self._populate_class_table(table_scroll)
 
     def _populate_class_table(self, table_frame):
         for w in table_frame.winfo_children():
@@ -393,20 +292,16 @@ class TeacherEntryView(ctk.CTkFrame):
 
         headers = [
             ("STT", 1, "center"),
-            ("Mã lớp HP", 2, "w"),
-            ("Môn học", 3, "w"),
-            ("Lớp HC", 2, "center"),
-            ("Học kỳ", 2, "center"),
+            ("Mã lớp HP", 2, "center"),
+            ("Môn học", 4, "w"),
+            ("Học kỳ", 2, "w"),
             ("Lịch học", 2, "w"),
             ("Phòng học", 2, "center"),
             ("Sĩ số", 1, "center"),
-            ("Đã chấm", 1, "center"),
-            ("ĐTB lớp", 1, "center"),
             ("Xem lớp", 2, "center"),
         ]
 
-        
-        hdr_row = ctk.CTkFrame(table_frame, fg_color=COLORS["primary"], corner_radius=0)
+        hdr_row = ctk.CTkFrame(table_frame, fg_color=COLORS["primary"], corner_radius=0, height=40)
         hdr_row.pack(fill="x")
         for col, (title, weight, anchor) in enumerate(headers):
             hdr_row.columnconfigure(col, weight=weight, uniform="cls_tbl")
@@ -419,7 +314,7 @@ class TeacherEntryView(ctk.CTkFrame):
                 anchor=anchor,
             ).grid(row=0, column=col, sticky="ew", padx=8, pady=10)
 
-        kw = self.class_search_entry.get().strip().lower()
+        kw = self.class_search_entry.get().strip().lower() if self.class_search_entry else ""
         sub_f = self.subject_filter_var.get()
         sem_f = self.semester_filter_var.get()
 
@@ -431,7 +326,7 @@ class TeacherEntryView(ctk.CTkFrame):
                 continue
             if kw:
                 cname = self.course_map.get(cls["subject_code"], {}).get("subject_name", "")
-                blob = f"{cls['class_code']} {cls['subject_code']} {cname} {cls['class_name']} {cls['room']}".lower()
+                blob = f"{cls['class_code']} {cls['subject_code']} {cname}  {cls['room']}".lower()
                 if kw not in blob:
                     continue
             filtered.append(cls)
@@ -465,15 +360,12 @@ class TeacherEntryView(ctk.CTkFrame):
 
             vals = [
                 (str(idx), COLORS["text_primary"], "normal", "center"),
-                (cls["class_code"], COLORS["primary"], "bold", "w"),
-                (f"{course.get('subject_name', cls['subject_code'])}\n{cls['subject_code']} · {course.get('credits', 3)} TC", COLORS["text_primary"], "normal", "w"),
-                (cls["class_name"], COLORS["text_primary"], "normal", "center"),
-                (cls["semester"], COLORS["text_primary"], "normal", "center"),
+                (cls["class_code"], COLORS["primary"], "bold", "center"),
+                (f"{course.get('subject_name', cls['subject_code'])}", COLORS["text_primary"], "normal", "w"),
+                (cls["semester"], COLORS["text_primary"], "normal", "w"),
                 (cls["schedule"], COLORS["text_secondary"], "normal", "w"),
                 (cls["room"], COLORS["text_primary"], "normal", "center"),
                 (str(len(codes)), COLORS["text_primary"], "normal", "center"),
-                (f"{len(scored)}/{len(codes)}", COLORS["success"], "bold", "center"),
-                (avg_txt, COLORS["primary"], "bold", "center"),
             ]
             for col, (val, color, weight, anchor) in enumerate(vals):
                 row_f.columnconfigure(col, weight=headers[col][1], uniform="cls_tbl")
@@ -489,127 +381,27 @@ class TeacherEntryView(ctk.CTkFrame):
                 lbl.grid(row=0, column=col, sticky="ew", padx=8, pady=8)
                 lbl.bind("<Button-1>", lambda _e, c=cls: self.open_class_detail(c))
 
-            row_f.columnconfigure(9, weight=headers[9][1], uniform="cls_tbl")
+            row_f.columnconfigure(7, weight=headers[7][1], uniform="cls_tbl")
             ctk.CTkButton(
                 row_f,
-                text="Danh sách SV →",
-                width=112,
-                height=28,
+                text="Danh sách",
+                width=116,
+                height=30,
                 fg_color=COLORS["primary_light"],
                 hover_color=COLORS["border"],
                 text_color=COLORS["primary"],
                 font=("Segoe UI", 12, "bold"),
                 command=lambda c=cls: self.open_class_detail(c),
-            ).grid(row=0, column=9, padx=6, pady=8)
+            ).grid(row=0, column=7, padx=6, pady=8)
 
             ctk.CTkFrame(table_frame, height=1, fg_color=COLORS["border"], corner_radius=0).pack(fill="x")
-        for w in table_frame.winfo_children():
-            w.destroy()
 
-        headers = [
-            ("STT", 0), ("Mã lớp HP", 1), ("Môn học", 3), ("Lớp HC", 1),
-            ("Học kỳ", 1), ("Lịch học · Phòng", 2), ("Sĩ số", 0),
-            ("Đã chấm", 0), ("ĐTB lớp", 0), ("Xem lớp", 1),
-        ]
-        for col, (title, weight) in enumerate(headers):
-            table_frame.grid_columnconfigure(col, weight=weight)
-            ctk.CTkLabel(
-                table_frame,
-                text=title,
-                fg_color=COLORS["primary"],
-                text_color=COLORS["surface"],
-                font=("Segoe UI", 12, "bold"),
-                anchor="w",
-                padx=10,
-                pady=9,
-            ).grid(row=0, column=col, sticky="ew")
-
-        kw = self.class_search_var.get().strip().lower()
-        sub_f = self.subject_filter_var.get()
-        sem_f = self.semester_filter_var.get()
-
-        filtered = []
-        for cls in self.all_classes:
-            if sub_f != "Tất cả môn học" and cls["subject_code"] != sub_f:
-                continue
-            if sem_f != "Tất cả học kỳ" and cls["semester"] != sem_f:
-                continue
-            if kw:
-                cname = self.course_map.get(cls["subject_code"], {}).get("subject_name", "")
-                blob = f"{cls['class_code']} {cls['subject_code']} {cname} {cls['class_name']} {cls['room']}".lower()
-                if kw not in blob:
-                    continue
-            filtered.append(cls)
-
-        if not filtered:
-            ctk.CTkLabel(
-                table_frame,
-                text="Không tìm thấy lớp học phần nào phù hợp.",
-                text_color=COLORS["text_secondary"],
-                font=("Segoe UI", 13),
-                pady=32,
-            ).grid(row=1, column=0, columnspan=len(headers), sticky="ew")
-            return
-
-        for idx, cls in enumerate(filtered, start=1):
-            course = self.course_map.get(cls["subject_code"], {})
-            grade_map = self._get_class_grades_map(cls)
-            codes = cls["student_codes"]
-            scored = [
-                calc_total(float(grade_map[c]["midterm_score"]), float(grade_map[c]["final_score"]))
-                for c in codes
-                if c in grade_map
-                and grade_map[c]["midterm_score"] != ""
-                and grade_map[c]["final_score"] != ""
-            ]
-            avg_txt = f"{(sum(scored) / len(scored)):.2f}" if scored else "—"
-            row_bg = COLORS["surface"] if idx % 2 == 1 else COLORS["background"]
-
-            vals = [
-                (str(idx), COLORS["text_primary"], "normal"),
-                (cls["class_code"], COLORS["primary"], "bold"),
-                (f"{course.get('subject_name', cls['subject_code'])}\n{cls['subject_code']} · {course.get('credits', 3)} TC", COLORS["text_primary"], "normal"),
-                (cls["class_name"], COLORS["text_primary"], "normal"),
-                (cls["semester"], COLORS["text_primary"], "normal"),
-                (f"{cls['schedule']} · {cls['room']}", COLORS["text_secondary"], "normal"),
-                (str(len(codes)), COLORS["text_primary"], "normal"),
-                (f"{len(scored)}/{len(codes)}", COLORS["success"], "bold"),
-                (avg_txt, COLORS["primary"], "bold"),
-            ]
-            for col, (val, color, weight) in enumerate(vals):
-                lbl = ctk.CTkLabel(
-                    table_frame,
-                    text=val,
-                    text_color=color,
-                    fg_color=row_bg,
-                    font=("Segoe UI", 12, weight),
-                    anchor="w",
-                    justify="left",
-                    padx=10,
-                    pady=8,
-                )
-                lbl.grid(row=idx, column=col, sticky="nsew")
-                lbl.bind("<Button-1>", lambda _e, c=cls: self.open_class_detail(c))
-
-            btn_cell = ctk.CTkFrame(table_frame, fg_color=row_bg, corner_radius=0)
-            btn_cell.grid(row=idx, column=9, sticky="nsew")
-            ctk.CTkButton(
-                btn_cell,
-                text="Danh sách SV →",
-                width=116,
-                height=28,
-                fg_color=COLORS["primary_light"],
-                hover_color=COLORS["border"],
-                text_color=COLORS["primary"],
-                font=("Segoe UI", 12, "bold"),
-                command=lambda c=cls: self.open_class_detail(c),
-            ).pack(padx=8, pady=8)
-
-   
+    
+    # TRANG 2: CHI TIẾT LỚP & CHẤM ĐIỂM
+    
     def open_class_detail(self, cls: dict):
         self.selected_class = cls
         self.active_tab = "datagrid"
-        self.student_search_var.set("")
         self.class_students, grade_map = self._load_class_students(cls)
 
         self.drafts = {}
@@ -628,7 +420,7 @@ class TeacherEntryView(ctk.CTkFrame):
 
         ctk.CTkButton(
             self.container,
-            text="← Quay lại danh sách lớp học",
+            text="Quay lại",
             width=220,
             height=30,
             fg_color="transparent",
@@ -653,12 +445,6 @@ class TeacherEntryView(ctk.CTkFrame):
         ctk.CTkFrame(
             left_h, width=44, height=3, fg_color=COLORS["primary"], corner_radius=0
         ).pack(anchor="w", pady=(4, 4))
-        ctk.CTkLabel(
-            left_h,
-            text=f"{cls['subject_code']} · {course.get('credits', 3)} TC · Lớp {cls['class_name']} · {cls['semester']} · {cls['schedule']} · {cls['room']}",
-            font=("Segoe UI", 12),
-            text_color=COLORS["text_secondary"],
-        ).pack(anchor="w")
 
         actions = ctk.CTkFrame(header, fg_color="transparent", height=0)
         actions.pack(side="right")
@@ -674,7 +460,7 @@ class TeacherEntryView(ctk.CTkFrame):
         ctk.CTkButton(
             actions, text="Xuất Excel/CSV", width=120, height=34,
             fg_color=COLORS["surface"], hover_color=COLORS["primary_light"],
-            text_color=COLORS["text_primary"], border_width=1, border_color=COLORS["border"],
+            text_color=COLORS["primary"], border_width=1, border_color=COLORS["primary"],
             font=("Segoe UI", 12, "bold"),
             command=self.handle_export_file,
         ).pack(side="left", padx=4)
@@ -682,7 +468,7 @@ class TeacherEntryView(ctk.CTkFrame):
         ctk.CTkButton(
             actions, text="+ Thêm SV", width=95, height=34,
             fg_color=COLORS["surface"], hover_color=COLORS["primary_light"],
-            text_color=COLORS["text_primary"], border_width=1, border_color=COLORS["border"],
+            text_color=COLORS["primary"], border_width=1, border_color=COLORS["primary"],
             font=("Segoe UI", 12, "bold"),
             command=self.open_add_student_modal,
         ).pack(side="left", padx=4)
@@ -713,7 +499,7 @@ class TeacherEntryView(ctk.CTkFrame):
         tab_bar.pack(fill="x", padx=14, pady=(10, 6))
 
         for key, label in [
-            ("datagrid", f"Danh sách điểm sinh viên · {cls['class_code']} ({len(self.class_students)})"),
+            ("datagrid", f"Danh sách điểm sinh viên "),
             ("students", "Thông tin sinh viên"),
         ]:
             is_active = self.active_tab == key
@@ -732,31 +518,12 @@ class TeacherEntryView(ctk.CTkFrame):
             if is_active:
                 ctk.CTkFrame(wrap, height=2, fg_color=COLORS["primary"], corner_radius=0).pack(fill="x")
 
-        s_entry = ctk.CTkEntry(
-            tab_bar,
-            textvariable=self.student_search_var,
-            placeholder_text="Lọc mã SV, họ tên...",
-            width=210,
-            height=30,
-            fg_color=COLORS["background"],
-            border_color=COLORS["border"],
-        )
-        s_entry.pack(side="right")
-        s_entry.bind("<KeyRelease>", lambda _e: self._render_active_table(table_scroll))
+        
+       
 
-        summary_bar = ctk.CTkFrame(
-            card, fg_color=COLORS["background"], corner_radius=0, border_width=1, border_color=COLORS["border"]
-        )
-        summary_bar.pack(fill="x")
-        self.summary_label = ctk.CTkLabel(
-            summary_bar, text="", font=("Segoe UI", 12, "bold"),
-            text_color=COLORS["text_secondary"], anchor="w", padx=16, pady=8,
-        )
-        self.summary_label.pack(side="left")
-
-        table_scroll = ctk.CTkScrollableFrame(card, fg_color=COLORS["surface"], corner_radius=0)
-        table_scroll.pack(fill="both", expand=True, padx=2, pady=2)
-        self._render_active_table(table_scroll)
+        self.table_scroll = ctk.CTkScrollableFrame(card, fg_color=COLORS["surface"], corner_radius=0)
+        self.table_scroll.pack(fill="both", expand=True, padx=2, pady=2)
+        self._render_active_table()
         self._update_summary()
 
     def _show_banner(self, msg: str, kind: str = "success"):
@@ -776,7 +543,7 @@ class TeacherEntryView(ctk.CTkFrame):
         self.render_class_detail()
 
     def _get_filtered_students(self):
-        q = self.student_search_var.get().strip().lower()
+        q = self.student_search_entry.get().strip().lower() if self.student_search_entry else ""
         if not q:
             return self.class_students
         return [
@@ -786,34 +553,50 @@ class TeacherEntryView(ctk.CTkFrame):
             or q in s.get("email", "").lower()
         ]
 
-    def _render_active_table(self, table_frame):
-        for w in table_frame.winfo_children():
+    def _render_active_table(self):
+        for w in self.table_scroll.winfo_children():
             w.destroy()
         self.row_widgets = {}
         if self.active_tab == "datagrid":
-            self._build_datagrid(table_frame)
+            self._build_datagrid()
         else:
-            self._build_student_info_table(table_frame)
+            self._build_student_info_table()
 
-    def _build_datagrid(self, table_frame):
+    def _build_datagrid(self):
         headers = [
-            ("STT", 0), ("Mã SV", 1), ("Họ và tên sinh viên", 3), ("Lớp HC", 1),
-            ("Điểm quá trình (30%)", 1), ("Điểm cuối kỳ (70%)", 1),
-            ("Điểm tổng kết", 1), ("Điểm chữ", 1), ("Kết quả", 1), ("Hồ sơ", 1),
+            ("STT", 1, "center"),
+            ("Mã SV", 2, "center"),
+            ("Họ và tên", 4, "w"),
+            ("Lớp HC", 2, "center"),
+            ("Điểm quá trình (30%)", 3, "center"),
+            ("Điểm cuối kỳ (70%)", 3, "center"),
+            ("Điểm tổng kết", 2, "center"),
+            ("Điểm chữ", 2, "center"),
+            ("Kết quả", 2, "center"),
         ]
-        for col, (title, weight) in enumerate(headers):
-            table_frame.grid_columnconfigure(col, weight=weight)
+
+        hdr_row = ctk.CTkFrame(self.table_scroll, fg_color=COLORS["primary"], corner_radius=0, height=40)
+        hdr_row.pack(fill="x")
+        for col, (title, weight, anchor) in enumerate(headers):
+            hdr_row.columnconfigure(col, weight=weight, uniform="grd_tbl")
             ctk.CTkLabel(
-                table_frame, text=title, fg_color=COLORS["primary"], text_color=COLORS["surface"],
-                font=("Segoe UI", 12, "bold"), anchor="center", padx=8, pady=9,
-            ).grid(row=0, column=col, sticky="ew")
+                hdr_row,
+                text=title,
+                fg_color="transparent",
+                text_color="#FFFFFF",
+                font=("Segoe UI", 12, "bold"),
+                anchor=anchor,
+            ).grid(row=0, column=col, sticky="ew", padx=8, pady=10)
 
         students = self._get_filtered_students()
         if not students:
             ctk.CTkLabel(
-                table_frame, text="Chưa có sinh viên nào trong lớp.",
-                text_color=COLORS["text_secondary"], pady=28,
-            ).grid(row=1, column=0, columnspan=10)
+                self.table_scroll,
+                text="Chưa có sinh viên nào trong lớp.",
+                fg_color="transparent",
+                text_color=COLORS["text_secondary"],
+                font=("Segoe UI", 13),
+            ).pack(fill="x", pady=32)
             return
 
         for idx, sv in enumerate(students, start=1):
@@ -821,79 +604,117 @@ class TeacherEntryView(ctk.CTkFrame):
             draft = self.drafts.setdefault(code, {"midterm": "", "final": ""})
             row_bg = COLORS["surface"] if idx % 2 == 1 else COLORS["background"]
 
-            ctk.CTkLabel(table_frame, text=str(idx), fg_color=row_bg, text_color=COLORS["text_secondary"], pady=6).grid(row=idx, column=0, sticky="nsew")
-            ctk.CTkLabel(table_frame, text=code, fg_color=row_bg, text_color=COLORS["text_primary"], font=("Segoe UI", 12, "bold"), pady=6).grid(row=idx, column=1, sticky="nsew")
-            ctk.CTkLabel(table_frame, text=sv.get("full_name", ""), fg_color=row_bg, text_color=COLORS["text_primary"], font=("Segoe UI", 12), anchor="w", padx=10, pady=6).grid(row=idx, column=2, sticky="nsew")
-            ctk.CTkLabel(table_frame, text=sv.get("class_name", ""), fg_color=row_bg, text_color=COLORS["text_primary"], pady=6).grid(row=idx, column=3, sticky="nsew")
+            row_f = ctk.CTkFrame(self.table_scroll, fg_color=row_bg, corner_radius=0)
+            row_f.pack(fill="x")
+            for col, (_, weight, _) in enumerate(headers):
+                row_f.columnconfigure(col, weight=weight, uniform="grd_tbl")
 
-            mid_cell = ctk.CTkFrame(table_frame, fg_color=row_bg, corner_radius=0)
-            mid_cell.grid(row=idx, column=4, sticky="nsew")
-            mid_entry = ctk.CTkEntry(mid_cell, width=76, height=30, justify="center", fg_color=COLORS["surface"], border_color=COLORS["border"])
+            ctk.CTkLabel(
+                row_f, text=str(idx), fg_color="transparent",
+                text_color=COLORS["text_secondary"], font=("Segoe UI", 12),
+            ).grid(row=0, column=0, sticky="ew", padx=4, pady=10)
+
+            ctk.CTkLabel(
+                row_f, text=code, fg_color="transparent",
+                text_color=COLORS["text_primary"], font=("Segoe UI", 12, "bold"),
+            ).grid(row=0, column=1, sticky="ew", padx=6, pady=10)
+
+            ctk.CTkLabel(
+                row_f, text=sv.get("full_name", ""), fg_color="transparent",
+                text_color=COLORS["text_primary"], font=("Segoe UI", 12), anchor="w",
+            ).grid(row=0, column=2, sticky="ew", padx=8, pady=10)
+
+            ctk.CTkLabel(
+                row_f, text=sv.get("class_name", ""), fg_color="transparent",
+                text_color=COLORS["text_primary"], font=("Segoe UI", 12),
+            ).grid(row=0, column=3, sticky="ew", padx=6, pady=10)
+
+            mid_entry = ctk.CTkEntry(
+                row_f, width=78, height=32, justify="center",
+                fg_color=COLORS["surface"], border_color=COLORS["border"],
+            )
             mid_entry.insert(0, draft["midterm"])
-            mid_entry.pack(padx=6, pady=5)
+            mid_entry.grid(row=0, column=4, padx=6, pady=8)
 
-            fin_cell = ctk.CTkFrame(table_frame, fg_color=row_bg, corner_radius=0)
-            fin_cell.grid(row=idx, column=5, sticky="nsew")
-            fin_entry = ctk.CTkEntry(fin_cell, width=76, height=30, justify="center", fg_color=COLORS["surface"], border_color=COLORS["border"])
+            fin_entry = ctk.CTkEntry(
+                row_f, width=78, height=32, justify="center",
+                fg_color=COLORS["surface"], border_color=COLORS["border"],
+            )
             fin_entry.insert(0, draft["final"])
-            fin_entry.pack(padx=6, pady=5)
+            fin_entry.grid(row=0, column=5, padx=6, pady=8)
 
-            total_lbl = ctk.CTkLabel(table_frame, text="—", fg_color=row_bg, text_color=COLORS["primary"], font=("Segoe UI", 12, "bold"))
-            total_lbl.grid(row=idx, column=6, sticky="nsew")
+            total_lbl = ctk.CTkLabel(
+                row_f, text="—", fg_color="transparent",
+                text_color=COLORS["primary"], font=("Segoe UI", 12, "bold"),
+            )
+            total_lbl.grid(row=0, column=6, sticky="ew", padx=6, pady=10)
 
-            letter_lbl = ctk.CTkLabel(table_frame, text="—", fg_color=row_bg, text_color=COLORS["text_primary"], font=("Segoe UI", 12, "bold"))
-            letter_lbl.grid(row=idx, column=7, sticky="nsew")
+            letter_lbl = ctk.CTkLabel(
+                row_f, text="—", fg_color="transparent",
+                text_color=COLORS["text_primary"], font=("Segoe UI", 12, "bold"),
+            )
+            letter_lbl.grid(row=0, column=7, sticky="ew", padx=6, pady=10)
 
-            result_lbl = ctk.CTkLabel(table_frame, text="—", fg_color=row_bg, text_color=COLORS["text_secondary"], font=("Segoe UI", 12, "bold"))
-            result_lbl.grid(row=idx, column=8, sticky="nsew")
+            result_lbl = ctk.CTkLabel(
+                row_f, text="—", fg_color="transparent",
+                text_color=COLORS["text_secondary"], font=("Segoe UI", 12, "bold"),
+            )
+            result_lbl.grid(row=0, column=8, sticky="ew", padx=6, pady=10)
 
-            btn_cell = ctk.CTkFrame(table_frame, fg_color=row_bg, corner_radius=0)
-            btn_cell.grid(row=idx, column=9, sticky="nsew")
-            ctk.CTkButton(
-                btn_cell, text="Xem", width=56, height=26,
-                fg_color="transparent", hover_color=COLORS["primary_light"],
-                text_color=COLORS["primary"], font=("Segoe UI", 11, "bold"),
-                command=lambda s=sv: self.open_student_profile_modal(s),
-            ).pack(padx=4, pady=6)
+            ctk.CTkFrame(self.table_scroll, height=1, fg_color=COLORS["border"], corner_radius=0).pack(fill="x")
 
             self.row_widgets[code] = {
-                "mid": mid_entry, "fin": fin_entry,
-                "total": total_lbl, "letter": letter_lbl, "result": result_lbl,
+                "mid": mid_entry,
+                "fin": fin_entry,
+                "total": total_lbl,
+                "letter": letter_lbl,
+                "result": result_lbl,
             }
             mid_entry.bind("<KeyRelease>", lambda _e, c=code: self._on_score_change(c))
             fin_entry.bind("<KeyRelease>", lambda _e, c=code: self._on_score_change(c))
             self._refresh_row(code)
 
-    def _build_student_info_table(self, table_frame):
-        headers = [("STT", 0), ("Mã SV", 1), ("Họ và tên", 2), ("Lớp HC", 1), ("Ngày sinh", 1), ("Email", 2), ("SĐT", 1)]
-        for col, (title, weight) in enumerate(headers):
-            table_frame.grid_columnconfigure(col, weight=weight)
+    def _build_student_info_table(self):
+        headers = [
+            ("STT", 1, "center"),
+            ("Mã SV", 2, "w"),
+            ("Họ và tên", 3, "w"),
+            ("Lớp HC", 2, "center"),
+            ("Ngày sinh", 2, "center"),
+            ("Email", 3, "w"),
+            ("SĐT", 2, "center"),
+        ]
+        hdr_row = ctk.CTkFrame(self.table_scroll, fg_color=COLORS["primary"], corner_radius=0, height=40)
+        hdr_row.pack(fill="x")
+        for col, (title, weight, anchor) in enumerate(headers):
+            hdr_row.columnconfigure(col, weight=weight, uniform="stu_tbl")
             ctk.CTkLabel(
-                table_frame, text=title, fg_color=COLORS["primary"], text_color=COLORS["surface"],
-                font=("Segoe UI", 12, "bold"), anchor="w", padx=10, pady=9,
-            ).grid(row=0, column=col, sticky="ew")
+                hdr_row, text=title, fg_color="transparent", text_color="#FFFFFF",
+                font=("Segoe UI", 12, "bold"), anchor=anchor,
+            ).grid(row=0, column=col, sticky="ew", padx=8, pady=10)
 
         for idx, sv in enumerate(self._get_filtered_students(), start=1):
             row_bg = COLORS["surface"] if idx % 2 == 1 else COLORS["background"]
+            row_f = ctk.CTkFrame(self.table_scroll, fg_color=row_bg, corner_radius=0)
+            row_f.pack(fill="x")
             vals = [
                 str(idx), sv["student_code"], sv.get("full_name", ""),
                 sv.get("class_name", ""), sv.get("dob", "—"),
                 sv.get("email", "—"), sv.get("phone", "—"),
             ]
             for col, val in enumerate(vals):
+                row_f.columnconfigure(col, weight=headers[col][1], uniform="stu_tbl")
                 ctk.CTkLabel(
-                    table_frame, text=val, fg_color=row_bg, text_color=COLORS["text_primary"],
-                    font=("Segoe UI", 12), anchor="w", padx=10, pady=8,
-                ).grid(row=idx, column=col, sticky="nsew")
+                    row_f, text=val, fg_color="transparent", text_color=COLORS["text_primary"],
+                    font=("Segoe UI", 12), anchor=headers[col][2],
+                ).grid(row=0, column=col, sticky="ew", padx=8, pady=8)
+            ctk.CTkFrame(self.table_scroll, height=1, fg_color=COLORS["border"], corner_radius=0).pack(fill="x")
 
     def _on_score_change(self, student_code: str):
         w = self.row_widgets.get(student_code)
         if not w:
             return
-        self.drafts[student_code] = {
-            "midterm": w["mid"].get(),
-            "final": w["fin"].get(),
-        }
+        self.drafts[student_code] = {"midterm": w["mid"].get(), "final": w["fin"].get()}
         self._refresh_row(student_code)
         self._update_summary()
 
@@ -911,37 +732,23 @@ class TeacherEntryView(ctk.CTkFrame):
         if m is not None and f is not None:
             total = calc_total(m, f)
             letter, _ = to_letter_grade(total)
-            w["total"].configure(text=f"{total:.2f}")
+            w["total"].configure(text=f"{total:.1f}")
             w["letter"].configure(text=letter)
             if total >= 5.5:
-                w["result"].configure(text="✓ Đạt", text_color=COLORS["success"])
-            elif total >= 4.0:
-                w["result"].configure(text="! Đạt (TB yếu)", text_color=COLORS["warning"])
+                w["result"].configure(text="Đạt", text_color=COLORS["success"])
+            
             else:
-                w["result"].configure(text="✕ Học lại", text_color=COLORS["error"])
+                w["result"].configure(text="Học lại", text_color=COLORS["error"])
         else:
             w["total"].configure(text="—")
             w["letter"].configure(text="—")
             w["result"].configure(text="Chưa đủ điểm", text_color=COLORS["text_secondary"])
 
     def _update_summary(self):
-        entered, passed, total_sum = 0, 0, 0.0
-        for sv in self.class_students:
-            d = self.drafts.get(sv["student_code"], {"midterm": "", "final": ""})
-            m, bad_m = _parse_score(d["midterm"])
-            f, bad_f = _parse_score(d["final"])
-            if not bad_m and not bad_f and m is not None and f is not None:
-                t = calc_total(m, f)
-                entered += 1
-                total_sum += t
-                if t >= 4.0:
-                    passed += 1
-        pass_rate = round((passed / entered) * 100) if entered else 0
-        avg = (total_sum / entered) if entered else 0.0
-        self.summary_label.configure(
-            text=f"Đã chấm: {entered}/{len(self.class_students)}   ·   Tỷ lệ đạt: {pass_rate}%   ·   ĐTB tổng kết: {avg:.2f}"
-        )
+        return
 
+   
+    # LƯU ĐIỂM, THÊM SV, IMPORT/EXPORT
     
     def handle_save_all_grades(self):
         cls = self.selected_class
@@ -965,7 +772,7 @@ class TeacherEntryView(ctk.CTkFrame):
 
         try:
             self._save_batch_to_db(cls, records)
-            self._show_banner(f"Đã lưu bảng điểm lớp {cls['class_code']} ({cls['class_name']}) cho {len(records)} sinh viên.", "success")
+            self._show_banner(f"Đã lưu bảng điểm ", "success")
         except Exception as e:
             self._show_banner(str(e), "error")
 
@@ -1022,36 +829,6 @@ class TeacherEntryView(ctk.CTkFrame):
             text_color=COLORS["surface"], command=submit,
         ).pack(fill="x", padx=20, pady=18)
 
-    def open_student_profile_modal(self, sv: dict):
-        modal = ctk.CTkToplevel(self)
-        modal.title(f"Hồ sơ sinh viên - {sv['student_code']}")
-        modal.geometry("460x420")
-        modal.grab_set()
-
-        ctk.CTkLabel(
-            modal, text=f"{sv['full_name']} ({sv['student_code']})",
-            font=("Segoe UI", 16, "bold"), text_color=COLORS["primary"],
-        ).pack(anchor="w", padx=20, pady=(16, 4))
-        ctk.CTkLabel(
-            modal, text=f"Lớp: {sv.get('class_name', '—')} · Email: {sv.get('email', '—')} · SĐT: {sv.get('phone', '—')}",
-            text_color=COLORS["text_secondary"], font=("Segoe UI", 12),
-        ).pack(anchor="w", padx=20, pady=(0, 12))
-
-        grades = get_scores(sv["student_code"], "Tất cả học kỳ")
-        box = ctk.CTkScrollableFrame(modal, fg_color=COLORS["background"], corner_radius=8)
-        box.pack(fill="both", expand=True, padx=20, pady=(0, 16))
-        if not grades:
-            ctk.CTkLabel(box, text="Chưa có lịch sử điểm.", text_color=COLORS["text_secondary"]).pack(pady=20)
-        else:
-            for g in grades:
-                total = float(g["total_score"])
-                letter, _ = to_letter_grade(total)
-                ctk.CTkLabel(
-                    box,
-                    text=f"{g['subject_code']} ({g['semester']}): QT {g['midterm_score']} · CK {g['final_score']} → {total:.2f} ({letter})",
-                    anchor="w", text_color=COLORS["text_primary"], font=("Segoe UI", 12), padx=10, pady=6,
-                ).pack(fill="x")
-
     def handle_export_file(self):
         if self.role not in ("teacher", "admin"):
             messagebox.showwarning("Từ chối", "Sinh viên không có quyền xuất file.")
@@ -1076,7 +853,7 @@ class TeacherEntryView(ctk.CTkFrame):
             if not bm and not bf and m is not None and f is not None:
                 total = calc_total(m, f)
                 letter, _ = to_letter_grade(total)
-                rows.append([idx, sv["student_code"], sv["full_name"], sv["class_name"], m, f, f"{total:.2f}", letter])
+                rows.append([idx, sv["student_code"], sv["full_name"], sv["class_name"], m, f, f"{total:.1f}", letter])
             else:
                 rows.append([idx, sv["student_code"], sv["full_name"], sv["class_name"], d["midterm"], d["final"], "", ""])
 
