@@ -465,13 +465,6 @@ class TeacherEntryView(ctk.CTkFrame):
             command=self.handle_export_file,
         ).pack(side="left", padx=4)
 
-        ctk.CTkButton(
-            actions, text="+ Thêm SV", width=95, height=34,
-            fg_color=COLORS["surface"], hover_color=COLORS["primary_light"],
-            text_color=COLORS["primary"], border_width=1, border_color=COLORS["primary"],
-            font=("Segoe UI", 12, "bold"),
-            command=self.open_add_student_modal,
-        ).pack(side="left", padx=4)
 
         if self.active_tab == "datagrid":
             ctk.CTkButton(
