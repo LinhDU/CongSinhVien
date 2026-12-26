@@ -251,14 +251,13 @@ class StudentsPage(ctk.CTkFrame):
         pager.pack(side="bottom", fill="x", pady=(10, 0))
         pager.update(page, total_pages, total, unit="sinh viên")
 
-        # Card bảng chuẩn Remix (header #F7F7F8, cột căn thẳng hàng tuyệt đối)
         table = ctk.CTkFrame(
             self, fg_color=THEME["surface"], border_width=1,
             border_color=THEME["border"], corner_radius=12,
         )
         table.pack(fill="both", expand=True)
 
-        header = ctk.CTkFrame(table, fg_color=THEME["background"], corner_radius=0, height=40)
+        header = ctk.CTkFrame(table, fg_color=THEME["primary"], corner_radius=0, height=40)
         header.pack(fill="x", padx=2, pady=(2, 0))
         header.pack_propagate(False)
         for col, (text, weight, align) in enumerate(self.TABLE_COLS):
@@ -266,7 +265,7 @@ class StudentsPage(ctk.CTkFrame):
             anchor = align
             ctk.CTkLabel(
                 header, text=text,
-                font=("Segoe UI", 10, "bold"), text_color=THEME["text_secondary"],
+                font=("Segoe UI", 10, "bold"), text_color="#FFFFFF",
                 anchor=anchor,
             ).grid(row=0, column=col, padx=14, pady=10, sticky="ew")
 

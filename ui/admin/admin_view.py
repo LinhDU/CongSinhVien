@@ -4,7 +4,6 @@ from .accounts_page import AccountsPage
 from .classes_page import ClassesPage
 from .components import THEME, make_page_header
 from .courses_page import CoursesPage
-from .dashboard_page import DashboardPage
 from .students_page import StudentsPage
 
 PAGES = {
@@ -17,7 +16,6 @@ PAGES = {
 
 class AdminView(ctk.CTkFrame):
     MENU_ITEMS = [
-        ("Tổng quan", "dashboard", "TỔNG QUAN HỆ THỐNG · QUẢN TRỊ VIÊN"),
         ("Quản lý sinh viên", "students", "QUẢN LÝ SINH VIÊN"),
         ("Danh mục môn học", "courses", "DANH MỤC MÔN HỌC"),
         ("Quản lý lớp học", "classes", "QUẢN LÝ LỚP HỌC"),
@@ -30,7 +28,7 @@ class AdminView(ctk.CTkFrame):
         self.user = user
         self.on_logout = on_logout
         self._create_layout()
-        self.show_page("dashboard")
+        self.show_page("students")
 
     def _create_layout(self):
         self.sidebar = ctk.CTkFrame(
@@ -55,7 +53,6 @@ class AdminView(ctk.CTkFrame):
             text_color=THEME["text_secondary"], font=("Segoe UI", 10, "bold"),
         ).pack(anchor="w", pady=(1, 0))
 
-        # Menu điều hướng
         nav = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         nav.pack(fill="both", expand=True, padx=12)
 
@@ -80,17 +77,18 @@ class AdminView(ctk.CTkFrame):
         footer.pack(side="bottom", fill="x")
         ctk.CTkFrame(footer, height=1, fg_color=THEME["border"]).pack(fill="x")
         ctk.CTkButton(
-            self.sidebar,
+            footer,
             text="Đăng xuất",
+            height=36,
+            corner_radius=6,
             fg_color="transparent",
             border_width=1,
             border_color=THEME["primary"],
             text_color=THEME["primary"],
             hover_color=THEME["primary_light"],
             command=self.on_logout,
-        ).pack(side="bottom", fill="x", padx=16, pady=16)
+        ).pack(fill="x", padx=16, pady=16)
 
-        # Cột phải: Header đỏ #8B0000 + Content
         right_col = ctk.CTkFrame(self, fg_color=THEME["background"], corner_radius=0)
         right_col.pack(side="left", fill="both", expand=True)
 
@@ -108,19 +106,19 @@ class AdminView(ctk.CTkFrame):
         ).pack(side="left", padx=24)
 
         user_box = ctk.CTkFrame(header, fg_color="transparent")
-        user_box.pack(side="right", padx=14)
+        user_box.pack(side="right", padx=20)
         ctk.CTkLabel(
-            header,
+            user_box,
             text=f"{self.user.get('full_name', 'Quản trị viên')}",
             text_color="#FFFFFF",
-            font=("Segoe UI", 12),
-        ).pack(side="right")
+            font=("Segoe UI", 12, "bold"),
+        ).pack(side="left", padx=(0, 6))
         ctk.CTkLabel(
             user_box,
             text="(Quản trị viên)",
             text_color="#F5D5D5",
-            font=("Segoe UI", 10),
-        ).pack(anchor="e")
+            font=("Segoe UI", 11),
+        ).pack(side="left")
 
         self.content_area = ctk.CTkFrame(
             right_col, fg_color=THEME["background"], corner_radius=0
@@ -144,11 +142,9 @@ class AdminView(ctk.CTkFrame):
             self.content_area, self.PAGE_TITLES.get(page, "TRANG QUẢN TRỊ")
         ).pack(fill="x", padx=28, pady=(22, 16))
 
-        if page == "dashboard":
-            DashboardPage(self.content_area, self.show_page).pack(
-                fill="both", expand=True, padx=28, pady=(0, 22)
-            )
-        elif page in PAGES:
+        if page in PAGES:
             PAGES[page](self.content_area, self.user).pack(
                 fill="both", expand=True, padx=28, pady=(0, 22)
             )
+
+            

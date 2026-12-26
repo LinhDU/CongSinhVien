@@ -120,11 +120,10 @@ class CrudPage(ctk.CTkFrame):
 
     def _build_header(self):
         header = ctk.CTkFrame(
-            self.table_card, fg_color=THEME["background"], corner_radius=0
+            self.table_card, fg_color=THEME["primary"], corner_radius=0
         )
         header.pack(fill="x", padx=2, pady=(2, 0))
 
-        # Chia tỷ lệ cột cố định bằng uniform để header và row thẳng hàng tuyệt đối
         for idx, spec in enumerate(self._col_specs):
             header.grid_columnconfigure(idx, weight=spec.get("weight", 2), uniform="crud_col")
             align = spec.get("align", "w")
@@ -133,19 +132,19 @@ class CrudPage(ctk.CTkFrame):
                 header,
                 text=spec["label"],
                 font=("Segoe UI", 10, "bold"),
-                text_color=THEME["text_secondary"],
+                text_color="#FFFFFF",
                 anchor=align,
                 justify=justify,
             ).grid(row=0, column=idx, padx=12, pady=12, sticky="ew")
 
-        # Cột THAO TÁC cuối cùng
+        # Cột "THAO TÁC"
         action_col = len(self._col_specs)
         header.grid_columnconfigure(action_col, weight=2, uniform="crud_col")
         ctk.CTkLabel(
             header,
             text="THAO TÁC",
             font=("Segoe UI", 10, "bold"),
-            text_color=THEME["text_secondary"],
+            text_color="#FFFFFF",
             anchor="e",
         ).grid(row=0, column=action_col, padx=14, pady=12, sticky="ew")
 

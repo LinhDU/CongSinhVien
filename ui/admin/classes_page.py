@@ -453,11 +453,11 @@ class ClassesPage(ctk.CTkFrame):
             self.courses_scroll.grid_columnconfigure(col_i, weight=weight)
 
         for col_i, (lbl, anchor) in enumerate([("MÃ MÔN", "w"), ("TÊN MÔN HỌC", "w"), ("SỐ TÍN CHỈ", "e")]):
-            cell = tk.Frame(self.courses_scroll, bg="#F7F7F8")
+            cell = tk.Frame(self.courses_scroll, bg=THEME["primary"])
             cell.grid(row=0, column=col_i, sticky="ew")
             ctk.CTkLabel(
                 cell, text=lbl, font=("Segoe UI", 10, "bold"),
-                text_color=THEME["text_secondary"], anchor=anchor,
+                text_color="#FFFFFF", anchor=anchor,
             ).pack(fill="x", padx=16, pady=10)
 
         tk.Frame(self.courses_scroll, height=1, bg=THEME["border"]).grid(
@@ -507,7 +507,6 @@ class ClassesPage(ctk.CTkFrame):
                 )
                 grid_row += 1
 
-    # ---------- GOM DỮ LIỆU LỚP HỌC PHẦN ----------
     def _collect_sections(self, course_row: dict) -> dict[str, dict]:
         subject_code = course_row["subject_code"]
         students_map = {s["student_code"]: s for s in repo.list_students()}
@@ -541,6 +540,8 @@ class ClassesPage(ctk.CTkFrame):
                 ),
                 "students": {},
             }
+
+            
             for sv_code in cls.get("student_codes") or cls.get("studentCodes") or []:
                 sv_code = str(sv_code).strip().upper()
                 if not sv_code:
@@ -557,9 +558,67 @@ class ClassesPage(ctk.CTkFrame):
                 }
             sections[sec_code] = info
 
+        try:
+            db = _get_db()
+            existing_cols = set(db.list_collection_names())
+            target_cols = [c for c in ("classes", "class_sections") if c in existing_cols]
+            if not target_cols:
+                print("[INFO] Các collection hiện có trong DB:", sorted(existing_cols))
+
+            for col_name in target_cols:
+                for cls in db[col_name].find({"subject_code": subject_code}, {"_id": 0}):
+                    sem = str(cls.get("semester") or "").strip()
+                    if sem and not self._semester_matches(sem):
+                        continue
+
+                    sec_code = str(
+                        cls.get("section_code")
+                        or cls.get("class_code")
+                        or cls.get("class_id")
+                        or ""
+                    ).strip().upper()
+                    if not sec_code:
+                        continue
+
+                    sch = str(cls.get("schedule") or "").strip()
+                    room = str(
+                        cls.get("room")
+                        or cls.get("classroom")
+                        or course_row.get("classroom")
+                        or ""
+                    ).strip()
+                    t_code = str(
+                        cls.get("teacher_code")
+                        or cls.get("teacherCode")
+                        or course_row.get("teacher_code")
+                        or ""
+                    ).strip()
+
+                    if sec_code in sections:
+                        if sem:
+                            sections[sec_code]["semester"] = sem
+                        if sch:
+                            sections[sec_code]["schedule"] = sch
+                        if room:
+                            sections[sec_code]["classroom"] = room
+                        if t_code:
+                            sections[sec_code]["teacher_code"] = t_code
+                    else:
+                        sections[sec_code] = {
+                            "section_code": sec_code,
+                            "semester": sem or "-",
+                            "schedule": sch or "-",
+                            "classroom": room or "-",
+                            "teacher_code": t_code,
+                            "students": {},
+                        }
+        except Exception as exc:
+            print("[LỖI LOAD CLASSES]", exc)
+
         return sections
 
-    # ---------- MÀN 2: BẢNG DANH SÁCH LỚP (STT, TÊN LỚP, PHÒNG HỌC, GIẢNG VIÊN) ----------
+        
+
     def _render_sections_list(self, course_row: dict):
         self.active_course = course_row
         self.active_section = None
@@ -605,29 +664,38 @@ class ClassesPage(ctk.CTkFrame):
         scroll = ctk.CTkScrollableFrame(card, fg_color="transparent")
         scroll.pack(fill="both", expand=True, padx=2, pady=2)
 
-        for col_i, weight in enumerate([1, 3, 2, 4]):
+        for col_i, weight in enumerate([1, 2, 2, 2, 2, 4]):
             scroll.grid_columnconfigure(col_i, weight=weight)
 
-        headers = [("STT", "center"), ("TÊN LỚP", "w"), ("PHÒNG HỌC", "w"), ("GIẢNG VIÊN", "w")]
+        headers = [
+            ("STT", "center"),
+            ("MÃ LỚP", "center"),
+            ("HỌC KỲ", "center"),
+            ("LỊCH HỌC", "center"),
+            ("PHÒNG HỌC", "center"),
+            ("GIẢNG VIÊN", "w"),
+        ]
         for col_i, (lbl, anchor) in enumerate(headers):
-            cell = tk.Frame(scroll, bg="#F7F7F8")
+            cell = tk.Frame(scroll, bg=THEME["primary"])
             cell.grid(row=0, column=col_i, sticky="ew")
             ctk.CTkLabel(
                 cell, text=lbl, font=("Segoe UI", 10, "bold"),
-                text_color=THEME["text_secondary"], anchor=anchor,
-            ).pack(fill="x", padx=16, pady=10)
+                text_color="#FFFFFF", anchor=anchor,
+            ).pack(fill="x", padx=12, pady=12)
 
-        tk.Frame(scroll, height=1, bg=THEME["border"]).grid(row=1, column=0, columnspan=4, sticky="ew")
+        tk.Frame(scroll, height=1, bg=THEME["primary_hover"]).grid(
+            row=1, column=0, columnspan=6, sticky="ew"
+        )
 
         if not sorted_sections:
             ctk.CTkLabel(
                 scroll,
                 text="Chưa có lớp học nào cho môn học này trong kỳ đã chọn.",
                 font=("Segoe UI", 13), text_color=THEME["text_secondary"],
-            ).grid(row=2, column=0, columnspan=4, pady=40)
+            ).grid(row=2, column=0, columnspan=6, pady=40)
             return
 
-        link_font = ctk.CTkFont(family="Consolas", size=12, weight="bold", underline=True)
+        link_font = ctk.CTkFont(family="Segoe UI", size=13, weight="bold")
         grid_row = 2
         for idx, sec in enumerate(sorted_sections):
             bg = "#FAFAFB" if idx % 2 == 1 else "#FFFFFF"
@@ -638,8 +706,8 @@ class ClassesPage(ctk.CTkFrame):
             c0 = tk.Frame(scroll, bg=bg)
             c0.grid(row=grid_row, column=0, sticky="nsew")
             ctk.CTkLabel(
-                c0, text=str(idx + 1), font=("Consolas", 12),
-                text_color=THEME["text_secondary"], anchor="center",
+                c0, text=str(idx + 1), font=("Segoe UI", 13),
+                text_color=THEME["text_primary"], anchor="center",
             ).pack(fill="x", padx=12, pady=12)
 
             c1 = tk.Frame(scroll, bg=bg)
@@ -648,28 +716,42 @@ class ClassesPage(ctk.CTkFrame):
                 c1, text=sec["section_code"],
                 font=link_font, text_color=THEME["primary"],
                 fg_color="transparent", hover_color="#F7E8E8",
-                anchor="w", width=0, height=28, corner_radius=4,
+                anchor="center", width=0, height=28, corner_radius=4,
                 command=lambda s=sec: self._render_section_students(course_row, s),
-            ).pack(anchor="w", padx=12, pady=10)
+            ).pack(anchor="center", padx=8, pady=10)
 
             c2 = tk.Frame(scroll, bg=bg)
             c2.grid(row=grid_row, column=2, sticky="nsew")
             ctk.CTkLabel(
-                c2, text=sec.get("classroom") or "-", font=("Consolas", 12),
-                text_color=THEME["text_secondary"], anchor="w",
-            ).pack(fill="x", padx=16, pady=12)
+                c2, text=sec.get("semester") or "-", font=("Segoe UI", 13),
+                text_color=THEME["text_primary"], anchor="center",
+            ).pack(fill="x", padx=12, pady=12)
 
             c3 = tk.Frame(scroll, bg=bg)
             c3.grid(row=grid_row, column=3, sticky="nsew")
             ctk.CTkLabel(
-                c3, text=t_name, font=("Segoe UI", 13),
+                c3, text=sec.get("schedule") or "-", font=("Segoe UI", 13),
+                text_color=THEME["text_secondary"], anchor="center",
+            ).pack(fill="x", padx=12, pady=12)
+
+            c4 = tk.Frame(scroll, bg=bg)
+            c4.grid(row=grid_row, column=4, sticky="nsew")
+            ctk.CTkLabel(
+                c4, text=sec.get("classroom") or "-", font=("Segoe UI", 13),
+                text_color=THEME["text_primary"], anchor="center",
+            ).pack(fill="x", padx=12, pady=12)
+
+            c5 = tk.Frame(scroll, bg=bg)
+            c5.grid(row=grid_row, column=5, sticky="nsew")
+            ctk.CTkLabel(
+                c5, text=t_name, font=("Segoe UI", 13),
                 text_color=THEME["text_primary"], anchor="w",
-            ).pack(fill="x", padx=16, pady=12)
+            ).pack(fill="x", padx=12, pady=12)
 
             grid_row += 1
             if idx < len(sorted_sections) - 1:
                 tk.Frame(scroll, height=1, bg=THEME["divider"]).grid(
-                    row=grid_row, column=0, columnspan=4, sticky="ew"
+                    row=grid_row, column=0, columnspan=6, sticky="ew"
                 )
                 grid_row += 1
 
@@ -793,11 +875,11 @@ class ClassesPage(ctk.CTkFrame):
 
         headers = [("STT", "center"), ("MÃ SINH VIÊN", "w"), ("HỌ VÀ TÊN", "w"), ("KHÓA", "w"), ("", "center")]
         for col_i, (lbl, anchor) in enumerate(headers):
-            cell = tk.Frame(self.students_scroll, bg="#F7F7F8")
+            cell = tk.Frame(self.students_scroll, bg=THEME["primary"])
             cell.grid(row=0, column=col_i, sticky="ew")
             ctk.CTkLabel(
                 cell, text=lbl, font=("Segoe UI", 10, "bold"),
-                text_color=THEME["text_secondary"], anchor=anchor,
+                text_color="#FFFFFF", anchor=anchor,
             ).pack(fill="x", padx=12, pady=10)
 
         tk.Frame(self.students_scroll, height=1, bg=THEME["border"]).grid(

@@ -244,8 +244,6 @@ class AccountDetailDialog(ctk.CTkToplevel):
 
 
 class AccountsPage(ctk.CTkFrame):
-    """Trang Quản lý tài khoản chia 2 tab Giảng viên / Sinh viên, ẩn admin."""
-
     def __init__(self, master, user):
         super().__init__(master, fg_color="transparent")
         self.user = user
@@ -254,7 +252,6 @@ class AccountsPage(ctk.CTkFrame):
         self.dialog = None
         self._toast_job = None
 
-        # Thanh công cụ: ô tìm kiếm trái + nút + Thêm tài khoản phải
         toolbar = ctk.CTkFrame(
             self,
             fg_color=THEME["surface"],
@@ -349,14 +346,14 @@ class AccountsPage(ctk.CTkFrame):
             ("VAI TRÒ", 2, "w"),
             ("THAO TÁC", 3, "e"),
         ]
-        hdr = ctk.CTkFrame(self.table_card, fg_color=THEME["background"], corner_radius=0)
+        hdr = ctk.CTkFrame(self.table_card, fg_color=THEME["primary"], corner_radius=0)
         hdr.pack(fill="x", padx=2)
         for i, (title, weight, align) in enumerate(self._cols):
             hdr.grid_columnconfigure(i, weight=weight, uniform="acc_col")
             ctk.CTkLabel(
                 hdr, text=title,
                 font=("Segoe UI", 10, "bold"),
-                text_color=THEME["text_secondary"],
+                text_color="#FFFFFF",
                 anchor=align,
             ).grid(row=0, column=i, padx=16, pady=11, sticky="ew")
         tk.Frame(self.table_card, height=1, bg=THEME["border"]).pack(fill="x")

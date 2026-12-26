@@ -441,7 +441,6 @@ class CoursesPage(ctk.CTkFrame):
         for col_i, weight in enumerate(weights):
             self.table_scroll.grid_columnconfigure(col_i, weight=weight)
 
-        # Header
         headers = [
             ("STT", "center"),
             ("MÃ HP", "w"),
@@ -450,14 +449,14 @@ class CoursesPage(ctk.CTkFrame):
             ("SỐ TIẾT", "e"),
             ("THAO TÁC", "e"),
         ]
-        hdr_bg = "#F7F7F8"
+        hdr_bg = THEME["primary"]
         for col_i, (label, anchor) in enumerate(headers):
             cell = tk.Frame(self.table_scroll, bg=hdr_bg)
             cell.grid(row=0, column=col_i, sticky="ew")
             ctk.CTkLabel(
                 cell, text=label,
                 font=("Segoe UI", 10, "bold"),
-                text_color=THEME["text_secondary"],
+                text_color="#FFFFFF",
                 anchor=anchor,
             ).pack(fill="x", padx=12, pady=10)
 
